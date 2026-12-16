@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import { getWorkerDashboard } from "@/services/worker/dashboard";
-
 export async function GET(request: NextRequest) {
   try {
     const user = await getCurrentUser(request);
-
     if (user.role !== "WORKER") {
       return NextResponse.json(
         {
@@ -16,11 +13,9 @@ export async function GET(request: NextRequest) {
         {
           status: 403,
         },
-      );
+      ); 
     }
-
     const dashboard = await getWorkerDashboard(user.userId);
-
     return NextResponse.json(
       {
         success: true,

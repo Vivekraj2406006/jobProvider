@@ -5,13 +5,35 @@ import { getWorkerProfile } from "@/services/worker/profile";
 
 export async function GET(request: NextRequest) {
   try {
+    /*
+     * ---------------------------------------------------------
+     * AUTHENTICATION
+     * ---------------------------------------------------------
+     */
     const user = await getCurrentUser(request);
 
+    if (!user) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Unauthorized",
+        },
+        {
+          status: 401,
+        },
+      );
+    }
+
+    /*
+     * ---------------------------------------------------------
+     * ROLE CHECK
+     * ---------------------------------------------------------
+     */
     if (user.role !== "WORKER") {
       return NextResponse.json(
         {
           success: false,
-          message: "Access denied.",
+          message: "Access denied. Worker account required.",
         },
         {
           status: 403,
@@ -19,6 +41,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    /*
+     * ---------------------------------------------------------
+     * GET OWN WORKER PROFILE
+     * ---------------------------------------------------------
+     */
     const profile = await getWorkerProfile(user.userId);
 
     return NextResponse.json(
@@ -31,13 +58,30 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (error) {
-    console.error(error);
+    console.error("Worker profile error:", error);
+
+    /*
+     * Worker profile does not exist.
+     */
+    if (
+      error instanceof Error &&
+      error.message === "Worker profile not found."
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: error.message,
+        },
+        {
+          status: 404,
+        },
+      );
+    }
 
     return NextResponse.json(
       {
         success: false,
-        message:
-          error instanceof Error ? error.message : "Internal Server Error",
+        message: "Failed to load worker profile.",
       },
       {
         status: 500,

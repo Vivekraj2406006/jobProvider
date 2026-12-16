@@ -69,7 +69,6 @@ export async function PATCH(
       message: "Job cancelled successfully",
     });
   } catch (error) {
-    console.error("Cancel Job Error:", error);
 
     return NextResponse.json(
       {

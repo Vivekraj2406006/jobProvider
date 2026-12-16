@@ -1,8 +1,9 @@
-import { BookingStatus } from "@prisma/client";
+import { BookingStatus, NotificationType } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 
 import { assignWorkerToBooking } from "@/services/booking/matching";
+import { createNotification } from "@/services/notification.service";
 
 export type BookingAction =
   | "accept"
@@ -55,6 +56,26 @@ function isBookingAction(value: unknown): value is BookingAction {
   );
 }
 
+/**
+ * Notifications are useful but should never cause an already-successful
+ * booking status transition to fail.
+ *
+ * Therefore notification failures are logged and ignored.
+ */
+async function safelyCreateNotification(input: {
+  userId: string;
+  bookingId?: string | null;
+  type: NotificationType;
+  title: string;
+  message: string;
+}) {
+  try {
+    await createNotification(input);
+  } catch (error) {
+    console.error("Failed to create booking notification:", error);
+  }
+}
+
 export async function updateBookingStatus(
   workerUserId: string,
   bookingId: string,
@@ -77,6 +98,18 @@ export async function updateBookingStatus(
   const booking = await prisma.booking.findUnique({
     where: {
       id: bookingId,
+    },
+    include: {
+      service: {
+        select: {
+          name: true,
+        },
+      },
+      package: {
+        select: {
+          name: true,
+        },
+      },
     },
   });
 
@@ -104,7 +137,7 @@ export async function updateBookingStatus(
    * 3. The booking must immediately be rematched.
    */
   if (action === "reject") {
-    return rejectAndRematch(worker.id, booking.id);
+    return rejectAndRematch(worker.id, booking.id, booking.customerId);
   }
 
   const updatedBooking = await prisma.$transaction(async (tx) => {
@@ -153,12 +186,13 @@ export async function updateBookingStatus(
        * status, do not silently pretend the acceptance was recorded.
        */
       if (attempt.count === 0) {
-        throw new Error(
-          "Worker assignment history could not be updated.",
-        );
+        throw new Error("Worker assignment history could not be updated.");
       }
     }
 
+    /*
+     * Completing a booking also increments the worker's completedJobs.
+     */
     if (nextStatus === "COMPLETED") {
       await tx.worker.update({
         where: {
@@ -183,12 +217,72 @@ export async function updateBookingStatus(
     throw new Error("Booking could not be found after update.");
   }
 
+  /*
+   * Create customer notifications only after the booking transition
+   * has successfully completed.
+   */
+  switch (nextStatus) {
+    case "ACCEPTED":
+      await safelyCreateNotification({
+        userId: booking.customerId,
+        bookingId: booking.id,
+        type: NotificationType.WORKER_ACCEPTED,
+        title: "Worker accepted your booking",
+        message: `Your ${booking.service.name} booking has been accepted by the assigned worker.`,
+      });
+      break;
+
+    case "ON_THE_WAY":
+      await safelyCreateNotification({
+        userId: booking.customerId,
+        bookingId: booking.id,
+        type: NotificationType.WORKER_ON_THE_WAY,
+        title: "Your worker is on the way",
+        message: `Your ${booking.service.name} worker has started the journey to your location.`,
+      });
+      break;
+
+    case "ARRIVED":
+      await safelyCreateNotification({
+        userId: booking.customerId,
+        bookingId: booking.id,
+        type: NotificationType.WORKER_ARRIVED,
+        title: "Your worker has arrived",
+        message: `Your ${booking.service.name} worker has arrived at the service location.`,
+      });
+      break;
+
+    case "IN_PROGRESS":
+      await safelyCreateNotification({
+        userId: booking.customerId,
+        bookingId: booking.id,
+        type: NotificationType.SERVICE_STARTED,
+        title: "Service has started",
+        message: `Your ${booking.service.name} service is now in progress.`,
+      });
+      break;
+
+    case "COMPLETED":
+      await safelyCreateNotification({
+        userId: booking.customerId,
+        bookingId: booking.id,
+        type: NotificationType.BOOKING_COMPLETED,
+        title: "Booking completed",
+        message: `Your ${booking.service.name} booking has been completed successfully.`,
+      });
+      break;
+
+    default:
+      break;
+  }
+
   return updatedBooking;
 }
 
 async function rejectAndRematch(
   workerId: string,
   bookingId: string,
+  customerId: string,
 ) {
   /*
    * First persist the rejection and release the booking atomically.
@@ -224,6 +318,7 @@ async function rejectAndRematch(
      * Release the booking.
      *
      * IMPORTANT:
+     *
      * The booking becomes PENDING, but the rejection record above
      * permanently remembers that this worker already rejected it.
      */
@@ -249,26 +344,39 @@ async function rejectAndRematch(
       where: {
         id: bookingId,
       },
+      include: {
+        service: {
+          select: {
+            name: true,
+          },
+        },
+      },
     });
   });
 
   if (!releasedBooking) {
-    throw new Error(
-      "Booking could not be released for rematching.",
-    );
+    throw new Error("Booking could not be released for rematching.");
   }
+
+  /*
+   * Notify the customer that the previously assigned worker rejected
+   * the booking.
+   */
+  await safelyCreateNotification({
+    userId: customerId,
+    bookingId,
+    type: NotificationType.BOOKING_REJECTED,
+    title: "Worker declined your booking",
+    message: `The previously assigned worker could not accept your ${releasedBooking.service.name} booking. We are finding another worker.`,
+  });
 
   /*
    * Find another worker.
    *
-   * The matcher now checks BookingWorkerAttempt directly, so the
-   * rejected worker remains excluded even without relying on this
-   * in-memory exclusion list.
+   * The matcher checks BookingWorkerAttempt directly, so the rejected
+   * worker remains excluded even without an in-memory exclusion list.
    */
-  const matchingResult = await assignWorkerToBooking(
-    bookingId,
-    [workerId],
-  );
+  const matchingResult = await assignWorkerToBooking(bookingId, [workerId]);
 
   /*
    * No replacement worker found.
@@ -283,5 +391,25 @@ async function rejectAndRematch(
     };
   }
 
-  return matchingResult.booking;
+  /*
+   * A new worker was successfully assigned.
+   */
+  const rematchedBooking = matchingResult.booking;
+
+  if (!rematchedBooking) {
+    throw new Error(
+      "Booking was assigned successfully, but the updated booking could not be found.",
+    );
+  }
+
+  await safelyCreateNotification({
+    userId: customerId,
+    bookingId,
+    type: NotificationType.BOOKING_REMATCHED,
+    title: "A new worker has been assigned",
+    message: `We found another worker for your ${releasedBooking.service.name} booking.`,
+  });
+
+  return rematchedBooking;
+
 }

@@ -1,24 +1,61 @@
 import { NextRequest, NextResponse } from "next/server";
+
 import { prisma } from "@/lib/prisma";
 
 interface VerifyOtpBody {
-  email: string;
-  otp: string;
+  email?: unknown;
+  otp?: unknown;
+}
+
+function isValidEmail(value: string) {
+  return /^\S+@\S+\.\S+$/.test(value);
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const body: VerifyOtpBody = await request.json();
+    let body: VerifyOtpBody;
 
-    const email = body.email?.trim().toLowerCase();
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Invalid request body",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
 
-    const otp = body.otp?.trim();
+    const email =
+      typeof body.email === "string"
+        ? body.email.trim().toLowerCase()
+        : "";
+
+    const otp =
+      typeof body.otp === "string"
+        ? body.otp.trim()
+        : "";
 
     if (!email || !otp) {
       return NextResponse.json(
         {
           success: false,
           message: "Email and OTP are required",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+
+    if (!isValidEmail(email)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Please provide a valid email address",
         },
         {
           status: 400,
@@ -42,25 +79,21 @@ export async function POST(request: NextRequest) {
       where: {
         email,
       },
+      select: {
+        id: true,
+        otp: true,
+        otpExpiry: true,
+      },
     });
 
+    /*
+     * Do not reveal whether the email belongs to an account.
+     */
     if (!user) {
       return NextResponse.json(
         {
           success: false,
-          message: "User not found",
-        },
-        {
-          status: 404,
-        },
-      );
-    }
-
-    if (!user.otp) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "No OTP found. Please request a new OTP.",
+          message: "Invalid OTP",
         },
         {
           status: 400,
@@ -68,7 +101,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!user.otpExpiry || user.otpExpiry < new Date()) {
+    if (!user.otp || !user.otpExpiry) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "No valid OTP found. Please request a new OTP.",
+        },
+        {
+          status: 400,
+        },
+      );
+    }
+
+    if (user.otpExpiry.getTime() <= Date.now()) {
+      /*
+       * Clean up the expired OTP.
+       */
+      await prisma.user.update({
+        where: {
+          id: user.id,
+        },
+        data: {
+          otp: null,
+          otpExpiry: null,
+        },
+      });
+
       return NextResponse.json(
         {
           success: false,
@@ -92,17 +150,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Prevent OTP reuse
-    await prisma.user.update({
-      where: {
-        email,
-      },
-      data: {
-        otp: null,
-        otpExpiry: null,
-      },
-    });
-
+    /*
+     * IMPORTANT:
+     *
+     * Do NOT delete the OTP here.
+     *
+     * The reset-password endpoint will verify the same OTP
+     * and consume it only when the password is actually changed.
+     */
     return NextResponse.json(
       {
         success: true,

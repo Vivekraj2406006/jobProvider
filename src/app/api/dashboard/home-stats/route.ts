@@ -10,7 +10,7 @@ export async function GET() {
       totalCustomers,
     ] = await Promise.all([
       prisma.job.count({
-        where: {
+        where: { 
           status: "COMPLETED",
         },
       }),

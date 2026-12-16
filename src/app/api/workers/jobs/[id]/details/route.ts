@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     const user = await getCurrentUser(request);
 
     const { id } = await params;
-
+ 
     const job = await getWorkerJobDetails(user.userId, id);
 
     return NextResponse.json({

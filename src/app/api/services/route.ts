@@ -11,7 +11,7 @@ export async function GET() {
         category: "asc",
       },
     });
-
+ 
     return NextResponse.json({
       success: true,
       services,

@@ -132,7 +132,6 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (error) {
-    console.error("Profile Fetch Error:", error);
 
     return NextResponse.json(
       {

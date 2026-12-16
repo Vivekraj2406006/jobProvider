@@ -4,7 +4,7 @@ import { AddressInput, UpdateAddressInput } from "@/types/address";
 export async function getUserAddresses(userId: string) {
   return prisma.address.findMany({
     where: {
-      userId,
+      userId, 
     },
     orderBy: [
       {

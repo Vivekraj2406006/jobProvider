@@ -1,21 +1,26 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  CalendarClock,
   CalendarDays,
   Check,
+  CheckCircle2,
   Clock3,
   Loader2,
   MapPin,
   Phone,
   Receipt,
+  Send,
+  Star,
   UserRound,
   X,
 } from "lucide-react";
 
 import BookingStatusTimeline from "@/components/CustomerBookings/BookingStatusTimeline";
+import RescheduleBookingModal from "./RescheduleBookingModal";
 
 import type { CustomerBooking } from "@/types/customerBooking";
 
@@ -38,26 +43,47 @@ interface CustomerBookingDetailsProps {
   onCancel?: () => Promise<unknown>;
 }
 
+interface BookingReview {
+  id: string;
+  bookingId: string;
+  customerId: string;
+  workerId: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 function getStatusLabel(status: CustomerBooking["status"]) {
   return status
     .toLowerCase()
-    .replace(/_/g, " ")
+    .replace(/\_/g, " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-IN", {
     dateStyle: "full",
+    timeZone: "Asia/Kolkata",
   }).format(new Date(value));
 }
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat("en-IN", {
     timeStyle: "short",
+    timeZone: "Asia/Kolkata",
   }).format(new Date(value));
 }
 
 function canCustomerCancel(status: CustomerBooking["status"]) {
+  return (
+    status === "PENDING" ||
+    status === "ASSIGNED" ||
+    status === "ACCEPTED"
+  );
+}
+
+function canCustomerReschedule(status: CustomerBooking["status"]) {
   return (
     status === "PENDING" ||
     status === "ASSIGNED" ||
@@ -72,8 +98,24 @@ export default function CustomerBookingDetails({
   onCancel,
 }: CustomerBookingDetailsProps) {
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showRescheduleModal, setShowRescheduleModal] =
+    useState(false);
+
+  /*
+   * Review state
+   */
+  const [review, setReview] = useState<BookingReview | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewSuccess, setReviewSuccess] = useState(false);
+
+  const [selectedRating, setSelectedRating] = useState(0);
+  const [hoveredRating, setHoveredRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState("");
 
   const isCancellable = canCustomerCancel(booking.status);
+  const isReschedulable = canCustomerReschedule(booking.status);
 
   const hasWorkerLocation =
     booking.worker !== null &&
@@ -84,6 +126,93 @@ export default function CustomerBookingDetails({
     typeof booking.address.latitude === "number" &&
     typeof booking.address.longitude === "number";
 
+  /*
+   * A review can only exist after the booking is completed.
+   */
+  const canReview =
+    booking.status === "COMPLETED" &&
+    booking.worker !== null;
+
+  /*
+   * Load an existing review when the booking is completed.
+   */
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadReview() {
+      if (!canReview) {
+        setReview(null);
+        setReviewLoading(false);
+        return;
+      }
+
+      const token = localStorage.getItem("token");
+
+      if (!token) {
+        setReviewLoading(false);
+        return;
+      }
+
+      try {
+        setReviewLoading(true);
+        setReviewError(null);
+
+        const response = await fetch(
+          `/api/reviews/${booking.id}`,
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            cache: "no-store",
+          },
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.message || "Failed to load review.",
+          );
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        if (data?.review) {
+          setReview(data.review);
+          setSelectedRating(data.review.rating);
+          setReviewComment(data.review.comment || "");
+        } else {
+          setReview(null);
+        }
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+
+        console.error("Failed to load booking review:", error);
+
+        setReviewError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load review.",
+        );
+      } finally {
+        if (!cancelled) {
+          setReviewLoading(false);
+        }
+      }
+    }
+
+    void loadReview();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [booking.id, canReview]);
+
   async function handleConfirmCancel() {
     if (!onCancel || cancelling) {
       return;
@@ -93,6 +222,77 @@ export default function CustomerBookingDetails({
 
     if (result) {
       setShowCancelModal(false);
+    }
+  }
+
+  async function handleSubmitReview() {
+    if (reviewSubmitting) {
+      return;
+    }
+
+    if (!canReview) {
+      setReviewError(
+        "You can only review a completed booking.",
+      );
+      return;
+    }
+
+    if (!selectedRating) {
+      setReviewError("Please select a rating from 1 to 5.");
+      return;
+    }
+
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      setReviewError(
+        "Your session has expired. Please log in again.",
+      );
+      return;
+    }
+
+    try {
+      setReviewSubmitting(true);
+      setReviewError(null);
+      setReviewSuccess(false);
+
+      const response = await fetch("/api/reviews", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          bookingId: booking.id,
+          rating: selectedRating,
+          comment: reviewComment.trim() || null,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data?.message || "Failed to submit review.",
+        );
+      }
+
+      const createdReview = data.review as BookingReview;
+
+      setReview(createdReview);
+      setSelectedRating(createdReview.rating);
+      setReviewComment(createdReview.comment || "");
+      setReviewSuccess(true);
+    } catch (error) {
+      console.error("Failed to submit review:", error);
+
+      setReviewError(
+        error instanceof Error
+          ? error.message
+          : "Failed to submit review.",
+      );
+    } finally {
+      setReviewSubmitting(false);
     }
   }
 
@@ -127,7 +327,9 @@ export default function CustomerBookingDetails({
                 <CalendarDays className="mt-0.5 h-5 w-5 shrink-0 text-[#146356]" />
 
                 <div>
-                  <p className="text-xs text-[#7a8982]">Date</p>
+                  <p className="text-xs text-[#7a8982]">
+                    Date
+                  </p>
 
                   <p className="mt-1 text-sm font-semibold text-[#273730]">
                     {formatDate(booking.scheduledDate)}
@@ -139,7 +341,9 @@ export default function CustomerBookingDetails({
                 <Clock3 className="mt-0.5 h-5 w-5 shrink-0 text-[#146356]" />
 
                 <div>
-                  <p className="text-xs text-[#7a8982]">Time</p>
+                  <p className="text-xs text-[#7a8982]">
+                    Time
+                  </p>
 
                   <p className="mt-1 text-sm font-semibold text-[#273730]">
                     {formatTime(booking.startTime)} -{" "}
@@ -184,11 +388,222 @@ export default function CustomerBookingDetails({
                       </h2>
 
                       <p className="mt-1 text-sm leading-6 text-gray-500">
-                        Your worker is on the way. Live location will appear
-                        as soon as their current position is available.
+                        Your worker is on the way. Live location
+                        will appear as soon as their current
+                        position is available.
                       </p>
                     </div>
                   </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Review section */}
+          {canReview && (
+            <section className="rounded-2xl border border-[#e4ebe7] bg-white p-5 sm:p-6">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
+                  <Star className="h-5 w-5 fill-current" />
+                </div>
+
+                <div>
+                  <h2 className="text-lg font-bold text-[#10201b]">
+                    Rate your service
+                  </h2>
+
+                  <p className="mt-1 text-sm leading-6 text-[#71817b]">
+                    Share your experience with{" "}
+                    <span className="font-semibold text-[#273730]">
+                      {booking.worker?.user.name}
+                    </span>
+                    .
+                  </p>
+                </div>
+              </div>
+
+              {reviewLoading ? (
+                <div className="mt-6 flex items-center gap-2 rounded-xl bg-[#f5f8f6] px-4 py-4 text-sm text-[#71817b]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#146356]" />
+                  Loading your review...
+                </div>
+              ) : review ? (
+                <div className="mt-6 rounded-2xl border border-green-200 bg-green-50/70 p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-green-100 text-green-600">
+                      <CheckCircle2 className="h-5 w-5" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-green-900">
+                        Thank you for your review!
+                      </p>
+
+                      <div className="mt-3 flex items-center gap-1">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <Star
+                            key={star}
+                            className={`h-5 w-5 ${
+                              star <= review.rating
+                                ? "fill-amber-400 text-amber-400"
+                                : "text-gray-300"
+                            }`}
+                          />
+                        ))}
+                      </div>
+
+                      {review.comment && (
+                        <p className="mt-3 text-sm leading-6 text-green-900">
+                          "{review.comment}"
+                        </p>
+                      )}
+
+                      <p className="mt-2 text-xs text-green-700">
+                        Your review helps us improve the
+                        service experience.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-6">
+                  <p className="text-sm font-semibold text-[#273730]">
+                    How would you rate your experience?
+                  </p>
+
+                  {/* Star selector */}
+                  <div
+                    className="mt-3 flex items-center gap-1"
+                    onMouseLeave={() => setHoveredRating(0)}
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const activeRating =
+                        hoveredRating || selectedRating;
+
+                      return (
+                        <button
+                          key={star}
+                          type="button"
+                          aria-label={`Rate ${star} out of 5`}
+                          onMouseEnter={() =>
+                            setHoveredRating(star)
+                          }
+                          onFocus={() =>
+                            setHoveredRating(star)
+                          }
+                          onBlur={() =>
+                            setHoveredRating(0)
+                          }
+                          onClick={() => {
+                            setSelectedRating(star);
+                            setReviewError(null);
+                            setReviewSuccess(false);
+                          }}
+                          className="rounded-lg p-1 transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-amber-300"
+                        >
+                          <Star
+                            className={`h-9 w-9 transition-colors ${
+                              star <= activeRating
+                                ? "fill-amber-400 text-amber-400"
+                                : "text-gray-300"
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedRating > 0 && (
+                    <p className="mt-2 text-xs font-semibold text-[#a07840]">
+                      {selectedRating === 1 && "Very poor"}
+                      {selectedRating === 2 &&
+                        "Needs improvement"}
+                      {selectedRating === 3 && "Good"}
+                      {selectedRating === 4 && "Very good"}
+                      {selectedRating === 5 && "Excellent"}
+                    </p>
+                  )}
+
+                  {/* Comment */}
+                  <div className="mt-5">
+                    <label
+                      htmlFor="booking-review-comment"
+                      className="text-sm font-semibold text-[#273730]"
+                    >
+                      Tell us about your experience
+                      <span className="ml-1 font-normal text-[#9ba7a2]">
+                        (optional)
+                      </span>
+                    </label>
+
+                    <textarea
+                      id="booking-review-comment"
+                      value={reviewComment}
+                      onChange={(event) => {
+                        setReviewComment(event.target.value);
+                        setReviewError(null);
+                        setReviewSuccess(false);
+                      }}
+                      maxLength={500}
+                      rows={4}
+                      placeholder="What did you like about the service?"
+                      className="mt-2 w-full resize-none rounded-xl border border-[#dfe8e3] bg-[#fbfcfb] px-4 py-3 text-sm text-[#273730] outline-none transition placeholder:text-[#a7b1ad] focus:border-[#146356] focus:bg-white focus:ring-2 focus:ring-[#146356]/10"
+                    />
+
+                    <div className="mt-1 flex justify-end">
+                      <span className="text-[11px] text-[#9ba7a2]">
+                        {reviewComment.length}/500
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Review error */}
+                  {reviewError && (
+                    <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+
+                        <p className="text-sm leading-5 text-red-700">
+                          {reviewError}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Review success */}
+                  {reviewSuccess && (
+                    <div className="mt-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+                      <div className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+
+                        <p className="text-sm leading-5 text-green-700">
+                          Review submitted successfully.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSubmitReview}
+                    disabled={
+                      reviewSubmitting ||
+                      selectedRating === 0
+                    }
+                    className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#146356] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#0f5146] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {reviewSubmitting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Submitting review...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="h-4 w-4" />
+                        Submit review
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
             </section>
@@ -365,28 +780,53 @@ export default function CustomerBookingDetails({
                 </p>
 
                 <p className="mt-1 text-sm leading-6 text-[#71817b]">
-                  We'll assign an eligible worker as soon as one
-                  is available.
+                  We'll assign an eligible worker as soon as
+                  one is available.
                 </p>
               </div>
             )}
 
-            {/* Cancel booking */}
-            {isCancellable && onCancel && (
+            {/* Reschedule + Cancel booking */}
+            {(isReschedulable || (isCancellable && onCancel)) && (
               <div className="mt-6 border-t border-[#edf1ef] pt-5">
-                <button
-                  type="button"
-                  onClick={() => setShowCancelModal(true)}
-                  disabled={cancelling}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-3 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  Cancel Booking
-                </button>
+                {isReschedulable && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShowRescheduleModal(true)
+                      }
+                      disabled={cancelling}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#c8ddd5] bg-[#edf6f2] px-4 py-3 text-sm font-semibold text-[#146356] transition hover:bg-[#e2f0eb] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <CalendarClock className="h-4 w-4" />
+                      Reschedule Booking
+                    </button>
 
-                <p className="mt-2 text-center text-xs leading-5 text-[#8a9691]">
-                  Cancellation is available until the worker starts
-                  traveling to your location.
-                </p>
+                    <p className="mt-2 text-center text-xs leading-5 text-[#8a9691]">
+                      You can change the date and time until
+                      the worker starts traveling.
+                    </p>
+                  </>
+                )}
+
+                {isCancellable && onCancel && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCancelModal(true)}
+                    disabled={cancelling}
+                    className={`${isReschedulable ? "mt-3 " : ""}flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-3 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60`}
+                  >
+                    Cancel Booking
+                  </button>
+                )}
+
+                {isCancellable && onCancel && !isReschedulable && (
+                  <p className="mt-2 text-center text-xs leading-5 text-[#8a9691]">
+                    Cancellation is available until the
+                    worker starts traveling to your location.
+                  </p>
+                )}
               </div>
             )}
 
@@ -459,8 +899,8 @@ export default function CustomerBookingDetails({
                   </h2>
 
                   <p className="mt-1 text-sm leading-6 text-[#71817b]">
-                    Are you sure you want to cancel this booking?
-                    This action cannot be undone.
+                    Are you sure you want to cancel this
+                    booking? This action cannot be undone.
                   </p>
                 </div>
               </div>
@@ -532,6 +972,19 @@ export default function CustomerBookingDetails({
           </div>
         </div>
       )}
+
+      {/* Reschedule modal */}
+      <RescheduleBookingModal
+        open={showRescheduleModal}
+        bookingId={booking.id}
+        bookingDate={booking.scheduledDate}
+        bookingStartTime={booking.startTime}
+        onClose={() => setShowRescheduleModal(false)}
+        onSuccess={async () => {
+          setShowRescheduleModal(false);
+          window.location.reload();
+        }}
+      />
     </>
   );
 }

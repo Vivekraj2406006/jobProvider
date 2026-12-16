@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { category } = await params;
-
+ 
     const categoryMap: Record<string, string> = {
       "home-services": "Home Services",
       cleaning: "Cleaning",

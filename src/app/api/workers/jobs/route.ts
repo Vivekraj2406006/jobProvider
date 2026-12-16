@@ -34,9 +34,6 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (error) {
-  console.error("========== WORKER JOBS ERROR ==========");
-  console.error(error);
-  console.error("======================================");
 
   return NextResponse.json(
     {

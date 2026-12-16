@@ -7,7 +7,7 @@ export function useWorkerDashboard() {
   const [dashboardData, setDashboardData] = useState<WorkerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
+  
   const loadDashboard = useCallback(async () => {
     const token = localStorage.getItem("token");
 

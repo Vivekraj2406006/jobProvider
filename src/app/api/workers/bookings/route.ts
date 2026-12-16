@@ -7,6 +7,24 @@ export async function GET(request: NextRequest) {
   try {
     const user = await getCurrentUser(request);
 
+    /*
+     * No valid login/token.
+     */
+    if (!user) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Unauthorized",
+        },
+        {
+          status: 401,
+        },
+      );
+    }
+
+    /*
+     * Only workers can access worker bookings.
+     */
     if (user.role !== "WORKER") {
       return NextResponse.json(
         {
@@ -47,3 +65,4 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+ 

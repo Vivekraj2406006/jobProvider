@@ -1,10 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
-import { verifyToken, generateToken } from "@/lib/auth";
+import { generateToken, verifyToken } from "@/lib/auth";
+
+interface WorkerCreateBody {
+  skills?: unknown;
+  experience?: unknown;
+  bio?: unknown;
+  availability?: unknown;
+  state?: unknown;
+  city?: unknown;
+  area?: unknown;
+  pincode?: unknown;
+  latitude?: unknown;
+  longitude?: unknown;
+}
+
+function isValidCoordinate(
+  latitude: unknown,
+  longitude: unknown,
+) {
+  return (
+    typeof latitude === "number" &&
+    typeof longitude === "number" &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180
+  );
+}
 
 export async function POST(request: NextRequest) {
   try {
+    /*
+     * ---------------------------------------------------------
+     * AUTHENTICATION
+     * ---------------------------------------------------------
+     */
     const authHeader = request.headers.get("authorization");
 
     if (!authHeader?.startsWith("Bearer ")) {
@@ -13,7 +47,7 @@ export async function POST(request: NextRequest) {
           success: false,
           message: "Unauthorized",
         },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
@@ -25,25 +59,54 @@ export async function POST(request: NextRequest) {
           success: false,
           message: "Unauthorized",
         },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
-    const decoded = await verifyToken(token);
+    let decoded: Awaited<ReturnType<typeof verifyToken>>;
 
-    if (!decoded?.userId) {
+    try {
+      decoded = await verifyToken(token);
+    } catch {
       return NextResponse.json(
         {
           success: false,
           message: "Invalid authentication token",
         },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
-    const userId = decoded.userId as string;
+    if (!decoded.userId) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Invalid authentication token",
+        },
+        { status: 401 },
+      );
+    }
 
-    const body = await request.json();
+    const userId = decoded.userId;
+
+    /*
+     * ---------------------------------------------------------
+     * REQUEST BODY
+     * ---------------------------------------------------------
+     */
+    let body: WorkerCreateBody;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Invalid request body",
+        },
+        { status: 400 },
+      );
+    }
 
     const {
       skills,
@@ -58,92 +121,200 @@ export async function POST(request: NextRequest) {
       longitude,
     } = body;
 
-    // -----------------------------
-    // Validate skills
-    // -----------------------------
-
+    /*
+     * ---------------------------------------------------------
+     * SKILLS VALIDATION
+     * ---------------------------------------------------------
+     */
     if (
       !Array.isArray(skills) ||
-      skills.length === 0 ||
-      skills.some(
-        (skill) =>
-          typeof skill !== "string" ||
-          skill.trim().length === 0
-      )
+      skills.length === 0
     ) {
       return NextResponse.json(
         {
           success: false,
           message: "At least one valid skill is required",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const cleanedSkills = skills
-      .map((skill: string) => skill.trim())
-      .filter(Boolean);
+    if (skills.length > 20) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "You can provide a maximum of 20 skills",
+        },
+        { status: 400 },
+      );
+    }
 
-    // -----------------------------
-    // Validate online/offline state
-    // -----------------------------
+    const cleanedSkills: string[] = [];
 
+    for (const skill of skills) {
+      if (
+        typeof skill !== "string" ||
+        skill.trim().length === 0 ||
+        skill.trim().length > 100
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Each skill must be a valid string of at most 100 characters",
+          },
+          { status: 400 },
+        );
+      }
+
+      const cleanedSkill = skill.trim();
+
+      const alreadyExists = cleanedSkills.some(
+        (existingSkill) =>
+          existingSkill.toLowerCase() ===
+          cleanedSkill.toLowerCase(),
+      );
+
+      if (!alreadyExists) {
+        cleanedSkills.push(cleanedSkill);
+      }
+    }
+
+    if (cleanedSkills.length === 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "At least one valid skill is required",
+        },
+        { status: 400 },
+      );
+    }
+
+    /*
+     * ---------------------------------------------------------
+     * EXPERIENCE VALIDATION
+     * ---------------------------------------------------------
+     */
+    if (
+      typeof experience !== "number" ||
+      !Number.isFinite(experience) ||
+      !Number.isInteger(experience) ||
+      experience < 0 ||
+      experience > 100
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Experience must be a whole number between 0 and 100",
+        },
+        { status: 400 },
+      );
+    }
+
+    /*
+     * ---------------------------------------------------------
+     * AVAILABILITY VALIDATION
+     * ---------------------------------------------------------
+     */
     if (typeof availability !== "boolean") {
       return NextResponse.json(
         {
           success: false,
           message: "Availability must be a boolean",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    // -----------------------------
-    // Validate coordinates
-    // -----------------------------
+    /*
+     * ---------------------------------------------------------
+     * COORDINATE VALIDATION
+     * ---------------------------------------------------------
+     */
+    if (!isValidCoordinate(latitude, longitude)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Valid latitude and longitude are required",
+        },
+        { status: 400 },
+      );
+    }
+
+    /*
+     * ---------------------------------------------------------
+     * ADDRESS FIELD VALIDATION
+     * ---------------------------------------------------------
+     */
+    const cleanedState =
+      typeof state === "string" ? state.trim() : "";
+
+    const cleanedCity =
+      typeof city === "string" ? city.trim() : "";
+
+    const cleanedArea =
+      typeof area === "string" ? area.trim() : "";
+
+    const cleanedPincode =
+      typeof pincode === "string" ? pincode.trim() : "";
 
     if (
-      typeof latitude !== "number" ||
-      typeof longitude !== "number" ||
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude)
+      !cleanedState ||
+      !cleanedCity ||
+      !cleanedArea ||
+      !cleanedPincode
     ) {
       return NextResponse.json(
         {
           success: false,
-          message: "Valid latitude and longitude are required",
+          message:
+            "State, city, area and pincode are required",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    if (latitude < -90 || latitude > 90) {
+    if (!/^\d{6}$/.test(cleanedPincode)) {
       return NextResponse.json(
         {
           success: false,
-          message: "Latitude must be between -90 and 90",
+          message: "Invalid pincode",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    if (longitude < -180 || longitude > 180) {
+    /*
+     * ---------------------------------------------------------
+     * BIO VALIDATION
+     * ---------------------------------------------------------
+     */
+    const cleanedBio =
+      typeof bio === "string" ? bio.trim() : null;
+
+    if (cleanedBio && cleanedBio.length > 2000) {
       return NextResponse.json(
         {
           success: false,
-          message: "Longitude must be between -180 and 180",
+          message:
+            "Bio cannot be longer than 2000 characters",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    // -----------------------------
-    // Check existing worker
-    // -----------------------------
-
+    /*
+     * ---------------------------------------------------------
+     * CHECK EXISTING WORKER
+     * ---------------------------------------------------------
+     */
     const existingWorker = await prisma.worker.findUnique({
       where: {
         userId,
+      },
+      select: {
+        id: true,
       },
     });
 
@@ -153,47 +324,30 @@ export async function POST(request: NextRequest) {
           success: false,
           message: "Worker profile already exists",
         },
-        { status: 409 }
+        { status: 409 },
       );
     }
 
-    // -----------------------------
-    // Create worker
-    // -----------------------------
-
+    /*
+     * ---------------------------------------------------------
+     * CREATE WORKER + PROMOTE USER ATOMICALLY
+     * ---------------------------------------------------------
+     */
     const worker = await prisma.$transaction(
       async (tx) => {
         const createdWorker = await tx.worker.create({
           data: {
             userId,
             skill: cleanedSkills,
-            experience:
-              typeof experience === "number"
-                ? experience
-                : 0,
-            bio:
-              typeof bio === "string"
-                ? bio.trim()
-                : null,
+            experience,
+            bio: cleanedBio,
             isAvailable: availability,
-            state:
-              typeof state === "string"
-                ? state.trim()
-                : null,
-            city:
-              typeof city === "string"
-                ? city.trim()
-                : null,
-            area:
-              typeof area === "string"
-                ? area.trim()
-                : null,
-            pincode:
-              typeof pincode === "string"
-                ? pincode.trim()
-                : null,
-            latitude,
-            longitude,
+            state: cleanedState,
+            city: cleanedCity,
+            area: cleanedArea,
+            pincode: cleanedPincode,
+            latitude: latitude as number,
+            longitude: longitude as number,
           },
         });
 
@@ -201,19 +355,23 @@ export async function POST(request: NextRequest) {
           where: {
             id: userId,
           },
-
           data: {
             role: "WORKER",
           },
         });
 
         return createdWorker;
-      }
+      },
     );
 
+    /*
+     * ---------------------------------------------------------
+     * GENERATE WORKER TOKEN
+     * ---------------------------------------------------------
+     */
     const newToken = await generateToken(
       userId,
-      "WORKER"
+      "WORKER",
     );
 
     return NextResponse.json(
@@ -223,20 +381,17 @@ export async function POST(request: NextRequest) {
         token: newToken,
         worker,
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
-    console.error(
-      "Worker creation error:",
-      error
-    );
+    console.error("Worker creation error:", error);
 
     return NextResponse.json(
-      {
+      { 
         success: false,
         message: "Internal server error",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

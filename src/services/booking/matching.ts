@@ -1,4 +1,8 @@
+import { NotificationType } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
+
+import { createNotification } from "@/services/notification.service";
 
 const ACTIVE_BOOKING_STATUSES = [
   "ASSIGNED",
@@ -84,6 +88,23 @@ function getDayOfWeekInTimeZone(date: Date) {
   return days[day];
 }
 
+/**
+ * Notification creation must never make a successful worker assignment fail.
+ */
+async function safelyCreateNotification(input: {
+  userId: string;
+  bookingId?: string | null;
+  type: NotificationType;
+  title: string;
+  message: string;
+}) {
+  try {
+    await createNotification(input);
+  } catch (error) {
+    console.error("Failed to create assignment notification:", error);
+  }
+}
+
 export async function assignWorkerToBooking(
   bookingId: string,
   excludedWorkerIds: string[] = [],
@@ -136,6 +157,7 @@ export async function assignWorkerToBooking(
   const bookingDayOfWeek = getDayOfWeekInTimeZone(booking.startTime);
 
   const bookingStartMinutes = getDateTimeMinutes(booking.startTime);
+
   const bookingEndMinutes = getDateTimeMinutes(booking.endTime);
 
   if (bookingEndMinutes <= bookingStartMinutes) {
@@ -156,17 +178,15 @@ export async function assignWorkerToBooking(
    */
   const workers = await prisma.worker.findMany({
     where: {
-      /*
-       * Do not consider workers explicitly excluded by the caller.
-       * This is still useful during the current matching operation.
-       */
-      ...(excludedWorkerIds.length > 0
-        ? {
-            id: {
-              notIn: excludedWorkerIds,
-            },
-          }
-        : {}),
+      ...(
+        excludedWorkerIds.length > 0
+          ? {
+              id: {
+                notIn: excludedWorkerIds,
+              },
+            }
+          : {}
+      ),
 
       isAvailable: true,
 
@@ -207,6 +227,7 @@ export async function assignWorkerToBooking(
       bookingId: booking.id,
       status: "REJECTED",
     },
+
     select: {
       workerId: true,
     },
@@ -330,7 +351,9 @@ export async function assignWorkerToBooking(
   /*
    * Nearest worker first.
    */
-  eligibleWorkers.sort((a, b) => a.distanceKm - b.distanceKm);
+  eligibleWorkers.sort(
+    (a, b) => a.distanceKm - b.distanceKm,
+  );
 
   const selectedWorker = eligibleWorkers[0];
 
@@ -347,11 +370,13 @@ export async function assignWorkerToBooking(
         workerId: selectedWorker.worker.id,
       },
     },
+
     create: {
       bookingId: booking.id,
       workerId: selectedWorker.worker.id,
       status: "OFFERED",
     },
+
     update: {
       status: "OFFERED",
     },
@@ -368,6 +393,7 @@ export async function assignWorkerToBooking(
         status: "PENDING",
         workerId: null,
       },
+
       data: {
         workerId: selectedWorker.worker.id,
         status: "ASSIGNED",
@@ -386,6 +412,7 @@ export async function assignWorkerToBooking(
             workerId: selectedWorker.worker.id,
           },
         },
+
         data: {
           status: "ASSIGNED",
         },
@@ -395,17 +422,15 @@ export async function assignWorkerToBooking(
     return result;
   });
 
+  /*
+   * Another request may have assigned/updated the booking first.
+   */
   if (assignment.count === 0) {
-    /*
-     * Another request may have assigned/updated the booking first.
-     *
-     * Since this worker was not actually assigned, leave the
-     * attempt available for future handling.
-     */
     const latestBooking = await prisma.booking.findUnique({
       where: {
         id: booking.id,
       },
+
       select: {
         workerId: true,
         status: true,
@@ -424,6 +449,54 @@ export async function assignWorkerToBooking(
     where: {
       id: booking.id,
     },
+  });
+
+  /*
+   * The assignment transaction succeeded, but make sure the
+   * booking can actually be returned.
+   */
+  if (!updatedBooking) {
+    throw new Error(
+      "Booking was assigned successfully, but could not be retrieved.",
+    );
+  }
+
+  /*
+   * Find the worker's User record so the worker can receive
+   * the assignment notification.
+   */
+  const selectedWorkerUser = await prisma.worker.findUnique({
+    where: {
+      id: selectedWorker.worker.id,
+    },
+
+    select: {
+      userId: true,
+    },
+  });
+
+  /*
+   * Notify the worker.
+   */
+  if (selectedWorkerUser) {
+    await safelyCreateNotification({
+      userId: selectedWorkerUser.userId,
+      bookingId: booking.id,
+      type: NotificationType.WORKER_ASSIGNED,
+      title: "New booking assigned",
+      message: `You have been assigned a new ${booking.service.name} booking.`,
+    });
+  }
+
+  /*
+   * Notify the customer.
+   */
+  await safelyCreateNotification({
+    userId: booking.customerId,
+    bookingId: booking.id,
+    type: NotificationType.WORKER_ASSIGNED,
+    title: "Worker assigned to your booking",
+    message: `A worker has been assigned to your ${booking.service.name} booking.`,
   });
 
   return {

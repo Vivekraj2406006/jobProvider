@@ -14,7 +14,7 @@ interface Params {
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const user = await getCurrentUser(request);
-
+ 
     const { id } = await params;
 
     const job = await getWorkerJobDetails(user.userId, id);

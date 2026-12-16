@@ -1,25 +1,61 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
 import axios from "axios";
-import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
+
+import { useRouter } from "next/navigation";
+
+import {
+  AlertCircle,
+  Eye,
+  EyeOff,
+  Lock,
+} from "lucide-react";
 
 export default function ResetPasswordContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
 
-  const email = searchParams.get("email");
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+
   const [showPassword, setShowPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  /*
+   * Read the verified reset credentials from sessionStorage.
+   */
+  useEffect(() => {
+    const storedEmail =
+      sessionStorage.getItem("passwordResetEmail");
+
+    const storedOtp =
+      sessionStorage.getItem("passwordResetOtp");
+
+    if (!storedEmail || !storedOtp) {
+      router.replace("/login");
+      return;
+    }
+
+    setEmail(storedEmail);
+    setOtp(storedOtp);
+  }, [router]);
 
   const validateForm = () => {
     if (!email) {
       setError("Email is missing");
+      return false;
+    }
+
+    if (!otp || !/^\d{6}$/.test(otp)) {
+      setError(
+        "Your OTP verification session is invalid. Please start again.",
+      );
       return false;
     }
 
@@ -29,7 +65,9 @@ export default function ResetPasswordContent() {
     }
 
     if (password.length < 6) {
-      setError("Password must be at least 6 characters");
+      setError(
+        "Password must be at least 6 characters",
+      );
       return false;
     }
 
@@ -55,10 +93,25 @@ export default function ResetPasswordContent() {
       setLoading(true);
       setError("");
 
-      await axios.post("/api/auth/reset-password", {
-        email,
-        password,
-      });
+      await axios.post(
+        "/api/auth/reset-password",
+        {
+          email,
+          otp,
+          password,
+        },
+      );
+
+      /*
+       * OTP must not remain available after a successful reset.
+       */
+      sessionStorage.removeItem(
+        "passwordResetEmail",
+      );
+
+      sessionStorage.removeItem(
+        "passwordResetOtp",
+      );
 
       router.push("/login");
     } catch (error: unknown) {
@@ -85,6 +138,7 @@ export default function ResetPasswordContent() {
     e: React.FormEvent<HTMLFormElement>,
   ) => {
     e.preventDefault();
+
     await handleResetPassword();
   };
 
@@ -122,9 +176,15 @@ export default function ResetPasswordContent() {
               <Lock className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#9A8A79]" />
 
               <input
-                type={showPassword ? "text" : "password"}
+                type={
+                  showPassword
+                    ? "text"
+                    : "password"
+                }
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) =>
+                  setPassword(e.target.value)
+                }
                 placeholder="••••••••"
                 autoComplete="new-password"
                 className="w-full rounded-xl border border-[#E7DED2] bg-white py-3 pl-10 pr-10 text-gray-900 outline-none transition placeholder:text-[#B0A292] focus:border-[#C8A56A] focus:ring-4 focus:ring-[#F4E8D6]"
@@ -133,7 +193,9 @@ export default function ResetPasswordContent() {
               <button
                 type="button"
                 onClick={() =>
-                  setShowPassword((prev) => !prev)
+                  setShowPassword(
+                    (prev) => !prev,
+                  )
                 }
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9A8A79]"
               >
@@ -156,10 +218,16 @@ export default function ResetPasswordContent() {
               <Lock className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#9A8A79]" />
 
               <input
-                type={showPassword ? "text" : "password"}
+                type={
+                  showPassword
+                    ? "text"
+                    : "password"
+                }
                 value={confirmPassword}
                 onChange={(e) =>
-                  setConfirmPassword(e.target.value)
+                  setConfirmPassword(
+                    e.target.value,
+                  )
                 }
                 placeholder="••••••••"
                 autoComplete="new-password"
@@ -182,7 +250,11 @@ export default function ResetPasswordContent() {
           {/* Submit */}
           <button
             type="submit"
-            disabled={loading}
+            disabled={
+              loading ||
+              !email ||
+              !otp
+            }
             className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#D8B67C] to-[#C8A56A] py-3 font-semibold text-white shadow-lg transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-75"
           >
             {loading

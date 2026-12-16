@@ -7,19 +7,21 @@ datasource db {
 }
 
 model User {
-  id        String    @id @default(cuid())
-  name      String
-  email     String    @unique
-  password  String
-  role      Role      @default(CUSTOMER)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  otp       String?
-  otpExpiry DateTime?
-  addresses Address[]
-  bookings  Booking[]
-  jobs      Job[]
-  worker    Worker?
+  id            String         @id @default(cuid())
+  name          String
+  email         String         @unique
+  password      String
+  role          Role           @default(CUSTOMER)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  otp           String?
+  otpExpiry     DateTime?
+  addresses     Address[]
+  bookings      Booking[]
+  jobs          Job[]
+  notifications Notification[]
+  reviewsGiven  Review[]
+  worker        Worker?
 }
 
 model Worker {
@@ -41,10 +43,11 @@ model Worker {
   pincode         String?
   state           String?
   bookings        Booking[]
+  bookingAttempts BookingWorkerAttempt[]
   jobs            Job[]
   user            User                   @relation(fields: [userId], references: [id])
   availability    WorkerAvailability[]
-  bookingAttempts BookingWorkerAttempt[]
+  reviews         Review[]
 
   @@index([city])
   @@index([pincode])
@@ -90,7 +93,6 @@ model Job {
   worker      Worker?   @relation(fields: [workerId], references: [id])
 }
 
-/// //////////////////////
 model Address {
   id          String    @id @default(cuid())
   userId      String
@@ -149,12 +151,15 @@ model Booking {
   notes          String?
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
+
   address        Address                @relation(fields: [addressId], references: [id])
   customer       User                   @relation(fields: [customerId], references: [id])
   package        ServicePackage         @relation(fields: [packageId], references: [id])
   service        Service                @relation(fields: [serviceId], references: [id])
   worker         Worker?                @relation(fields: [workerId], references: [id])
   workerAttempts BookingWorkerAttempt[]
+  notifications  Notification[]
+  review         Review?
 
   @@index([customerId])
   @@index([workerId])
@@ -177,6 +182,25 @@ model WorkerAvailability {
   @@unique([workerId, dayOfWeek])
 }
 
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  bookingId String?
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  readAt    DateTime?
+  booking   Booking?         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, isRead])
+  @@index([bookingId])
+  @@index([createdAt])
+}
+
 model BookingWorkerAttempt {
   id        String               @id @default(cuid())
   bookingId String
@@ -184,14 +208,31 @@ model BookingWorkerAttempt {
   status    BookingAttemptStatus @default(OFFERED)
   createdAt DateTime             @default(now())
   updatedAt DateTime             @updatedAt
-
-  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  worker  Worker  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  booking   Booking              @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  worker    Worker               @relation(fields: [workerId], references: [id], onDelete: Cascade)
 
   @@unique([bookingId, workerId])
   @@index([bookingId])
   @@index([workerId])
   @@index([bookingId, status])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  bookingId  String   @unique
+  customerId String
+  workerId   String
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer User    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  worker   Worker  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([workerId])
 }
 
 enum BookingAttemptStatus {
@@ -229,4 +270,18 @@ enum BookingStatus {
   COMPLETED
   CANCELLED
   REJECTED
+}
+
+enum NotificationType {
+  BOOKING_CREATED
+  WORKER_ASSIGNED
+  WORKER_ACCEPTED
+  WORKER_ON_THE_WAY
+  WORKER_ARRIVED
+  SERVICE_STARTED
+  BOOKING_COMPLETED
+  BOOKING_CANCELLED
+  BOOKING_REJECTED
+  BOOKING_REMATCHED
+  BOOKING_RESCHEDULED
 }

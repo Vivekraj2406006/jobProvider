@@ -1,8 +1,10 @@
+import { NotificationType } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import { assignWorkerToBooking } from "@/services/booking/matching";
+import { createNotification } from "@/services/notification.service";
 
 export async function POST(request: NextRequest) {
   try {
@@ -148,7 +150,6 @@ export async function POST(request: NextRequest) {
     const basePrice = servicePackage.price;
     const platformFee = 0;
     const discount = 0;
-
     const totalAmount = basePrice + platformFee - discount;
 
     // Create booking
@@ -158,21 +159,16 @@ export async function POST(request: NextRequest) {
         serviceId,
         packageId,
         addressId,
-
         scheduledDate: bookingDate,
         startTime: start,
         endTime: end,
-
         status: "PENDING",
-
         basePrice,
         platformFee,
         discount,
         totalAmount,
-
         notes: notes?.trim() || null,
       },
-
       include: {
         service: true,
         package: true,
@@ -181,9 +177,26 @@ export async function POST(request: NextRequest) {
     });
 
     /*
+     * Notify the customer that the booking was created successfully.
+     *
+     * Notification failure must not make an already-created booking fail.
+     */
+    try {
+      await createNotification({
+        userId: user.userId,
+        bookingId: booking.id,
+        type: NotificationType.BOOKING_CREATED,
+        title: "Booking created successfully",
+        message: `Your ${service.name} booking has been created successfully.`,
+      });
+    } catch (notificationError) {
+      console.error("Booking creation notification error:", notificationError);
+    }
+
+    /*
      * Try to assign a worker.
      *
-     * If matching fails, the booking should still remain valid.
+     * If matching fails, the booking remains valid and stays PENDING.
      */
     let assignment = {
       assigned: false,
@@ -202,12 +215,10 @@ export async function POST(request: NextRequest) {
       where: {
         id: booking.id,
       },
-
       include: {
         service: true,
         package: true,
         address: true,
-
         worker: {
           include: {
             user: {
@@ -224,13 +235,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-
         message: assignment.assigned
           ? "Booking created and worker assigned"
           : "Booking created. We are finding a suitable worker.",
-
         booking: finalBooking,
-
         assignment,
       },
       { status: 201 },
@@ -344,3 +352,4 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+ 

@@ -111,7 +111,6 @@ export async function PATCH(request: NextRequest) {
       worker: updatedWorker,
     });
   } catch (error) {
-    console.error("Update worker location error:", error);
 
     return NextResponse.json(
       {

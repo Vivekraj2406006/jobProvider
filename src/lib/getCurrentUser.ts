@@ -3,18 +3,12 @@ import { verifyToken } from "@/lib/auth";
 
 export async function getCurrentUser(request: NextRequest) {
   const authHeader = request.headers.get("authorization");
-
-
   if (!authHeader) {
     throw new Error("Authorization header missing");
   }
-
   if (!authHeader.startsWith("Bearer ")) {
     throw new Error("Invalid Authorization header");
   }
-
   const token = authHeader.substring(7);
-
-
   return verifyToken(token);
-}
+} 

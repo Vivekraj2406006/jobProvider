@@ -86,8 +86,6 @@ export async function PATCH(
       job: updatedJob,
     });
   } catch (error) {
-    console.error("Accept Job Error:", error);
-
     return NextResponse.json(
       {
         success: false,

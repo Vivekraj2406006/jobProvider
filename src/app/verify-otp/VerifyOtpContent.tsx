@@ -1,9 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+
 import axios from "axios";
+
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, ShieldCheck, CheckCircle2 } from "lucide-react";
+
+import {
+  AlertCircle,
+  ShieldCheck,
+  CheckCircle2,
+} from "lucide-react";
 
 export default function VerifyOtpContent() {
   const router = useRouter();
@@ -14,6 +21,7 @@ export default function VerifyOtpContent() {
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -29,7 +37,7 @@ export default function VerifyOtpContent() {
       return false;
     }
 
-    if (otp.length !== 6) {
+    if (!/^\d{6}$/.test(otp)) {
       setError("OTP must be exactly 6 digits");
       return false;
     }
@@ -42,6 +50,11 @@ export default function VerifyOtpContent() {
 
     if (!validateOtp()) return;
 
+    if (!email) {
+      setError("Email is missing");
+      return;
+    }
+
     try {
       setLoading(true);
       setError("");
@@ -52,13 +65,36 @@ export default function VerifyOtpContent() {
         otp,
       });
 
-      router.replace(`/reset-password?email=${encodeURIComponent(email!)}`);
+      /*
+       * Keep the OTP only in sessionStorage for the current
+       * password-reset flow.
+       *
+       * It is not stored in the URL.
+       */
+      sessionStorage.setItem(
+        "passwordResetEmail",
+        email,
+      );
+
+      sessionStorage.setItem(
+        "passwordResetOtp",
+        otp,
+      );
+
+      setSuccess("OTP verified successfully.");
+
+      router.replace("/reset-password");
     } catch (error: unknown) {
       if (axios.isAxiosError(error)) {
         if (!error.response) {
-          setError("Unable to connect to the server. Please try again.");
+          setError(
+            "Unable to connect to the server. Please try again.",
+          );
         } else {
-          setError(error.response?.data?.message || "OTP verification failed");
+          setError(
+            error.response?.data?.message ||
+              "OTP verification failed",
+          );
         }
       } else {
         setError("Something went wrong");
@@ -69,7 +105,7 @@ export default function VerifyOtpContent() {
   };
 
   const handleResendOtp = async () => {
-    if (resending) return;
+    if (resending || !email) return;
 
     try {
       setResending(true);
@@ -80,13 +116,27 @@ export default function VerifyOtpContent() {
         email,
       });
 
-      setSuccess("A new OTP has been sent to your email.");
+      /*
+       * The previous OTP is no longer valid.
+       */
+      setOtp("");
+
+      sessionStorage.removeItem("passwordResetOtp");
+
+      setSuccess(
+        "A new OTP has been sent to your email.",
+      );
     } catch (error: unknown) {
       if (axios.isAxiosError(error)) {
         if (!error.response) {
-          setError("Unable to connect to the server. Please try again.");
+          setError(
+            "Unable to connect to the server. Please try again.",
+          );
         } else {
-          setError(error.response?.data?.message || "Failed to resend OTP");
+          setError(
+            error.response?.data?.message ||
+              "Failed to resend OTP",
+          );
         }
       } else {
         setError("Failed to resend OTP");
@@ -96,8 +146,11 @@ export default function VerifyOtpContent() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (
+    e: React.FormEvent<HTMLFormElement>,
+  ) => {
     e.preventDefault();
+
     await handleVerifyOtp();
   };
 
@@ -108,7 +161,10 @@ export default function VerifyOtpContent() {
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-[#F8F5F0] p-4">
       <div className="w-full max-w-md rounded-3xl border border-[#E7DED2] bg-[#FFFDF9] p-6 shadow-[0_20px_60px_rgba(0,0,0,0.08)] sm:p-8">
-        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-5"
+        >
           {/* Header */}
           <div>
             <h2 className="text-center text-[28px] font-bold text-gray-900">
@@ -127,7 +183,10 @@ export default function VerifyOtpContent() {
           {/* Icon */}
           <div className="flex justify-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#F4E8D6]">
-              <ShieldCheck size={30} className="text-[#C8A56A]" />
+              <ShieldCheck
+                size={30}
+                className="text-[#C8A56A]"
+              />
             </div>
           </div>
 
@@ -140,9 +199,14 @@ export default function VerifyOtpContent() {
             <input
               autoFocus
               type="text"
+              inputMode="numeric"
               maxLength={6}
               value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) =>
+                setOtp(
+                  e.target.value.replace(/\D/g, ""),
+                )
+              }
               placeholder="Enter 6-digit OTP"
               autoComplete="one-time-code"
               className="w-full rounded-xl border border-[#E7DED2] bg-white py-3 text-center text-xl font-bold tracking-[8px] text-gray-900 outline-none transition placeholder:text-[#B0A292] focus:border-[#C8A56A] focus:ring-4 focus:ring-[#F4E8D6]"
@@ -154,7 +218,9 @@ export default function VerifyOtpContent() {
             <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-red-600">
               <AlertCircle className="size-4 shrink-0" />
 
-              <span className="text-sm">{error}</span>
+              <span className="text-sm">
+                {error}
+              </span>
             </div>
           )}
 
@@ -163,7 +229,9 @@ export default function VerifyOtpContent() {
             <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-green-600">
               <CheckCircle2 className="size-4 shrink-0" />
 
-              <span className="text-sm">{success}</span>
+              <span className="text-sm">
+                {success}
+              </span>
             </div>
           )}
 
@@ -173,7 +241,9 @@ export default function VerifyOtpContent() {
             disabled={loading || resending}
             className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#D8B67C] to-[#C8A56A] py-3 font-semibold text-white shadow-lg transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-75"
           >
-            {loading ? "Verifying..." : "Verify OTP"}
+            {loading
+              ? "Verifying..."
+              : "Verify OTP"}
           </button>
 
           {/* Resend OTP */}
@@ -183,7 +253,9 @@ export default function VerifyOtpContent() {
             onClick={handleResendOtp}
             className="text-center text-sm font-medium text-[#4361ee] hover:underline disabled:opacity-50"
           >
-            {resending ? "Sending..." : "Resend OTP"}
+            {resending
+              ? "Sending..."
+              : "Resend OTP"}
           </button>
         </form>
       </div>

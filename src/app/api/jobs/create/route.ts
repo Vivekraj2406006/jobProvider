@@ -150,16 +150,7 @@ export async function POST(request: NextRequest) {
 
     try {
       const assignedWorker = await assignNearestWorker(job.id);
-
-      console.log("================================");
-      console.log("Assigned Worker:", assignedWorker);
-      console.log("================================");
     } catch (error) {
-      console.error("================================");
-      console.error("WORKER ASSIGNMENT FAILED");
-      console.error(error);
-      console.error("================================");
-
       throw error;
     }
 

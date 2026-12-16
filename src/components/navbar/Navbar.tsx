@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Search,
@@ -19,17 +19,32 @@ import {
   MessageCircle,
   X,
   ChevronRight,
-  CalendarCheck
+  CalendarCheck,
 } from "lucide-react";
+
+import { useNotifications } from "@/hooks/useNotifications";
+import NotificationDropdown from "@/components/notifications/NotificationDropdown";
 
 export default function Navbar() {
   const router = useRouter();
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const menuRef = useRef<HTMLDivElement>(null);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+
+  const {
+    notifications,
+    unreadCount,
+    loading: notificationsLoading,
+    markAsRead,
+    markAllAsRead,
+  } = useNotifications({
+    enabled: isLoggedIn,
+    pollInterval: 15000,
+  });
 
   // Auth State Sync
   useEffect(() => {
@@ -37,32 +52,51 @@ export default function Navbar() {
       const token = localStorage.getItem("token");
 
       setIsLoggedIn(!!token);
+
+      if (!token) {
+        setNotificationsOpen(false);
+      }
     };
 
     updateAuthState();
 
     window.addEventListener("storage", updateAuthState);
-
     window.addEventListener("auth-change", updateAuthState);
 
     return () => {
       window.removeEventListener("storage", updateAuthState);
-
       window.removeEventListener("auth-change", updateAuthState);
     };
   }, []);
 
-  // Close Menu On Outside Click
+  // Close menu on outside click
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target)
+      ) {
         setMenuOpen(false);
+      }
+
+      if (
+        notificationsRef.current &&
+        !notificationsRef.current.contains(target)
+      ) {
+        setNotificationsOpen(false);
       }
     };
 
     document.addEventListener("mousedown", handleClickOutside);
 
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener(
+        "mousedown",
+        handleClickOutside,
+      );
+    };
   }, []);
 
   const handleLogout = () => {
@@ -71,6 +105,7 @@ export default function Navbar() {
     window.dispatchEvent(new Event("auth-change"));
 
     setMenuOpen(false);
+    setNotificationsOpen(false);
 
     router.replace("/login");
   };
@@ -108,11 +143,6 @@ export default function Navbar() {
           label: "Messages",
         },
         {
-          href: "/notifications",
-          icon: Bell,
-          label: "Notifications",
-        },
-        {
           href: "/profile",
           icon: User,
           label: "Profile",
@@ -130,21 +160,31 @@ export default function Navbar() {
           label: "Home",
         },
       ];
+
   return (
     <header className="fixed top-0 left-0 right-0 z-50 w-full border-b border-[#C8A56A]/15 bg-[#FFFDF9]/82 backdrop-blur-xl saturate-180 shadow-[0_1px_40px_rgba(100,80,40,0.06)]">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         {/* Left Side */}
         <div className="flex items-center gap-3">
+          {/* Menu */}
           <div className="relative" ref={menuRef}>
             <button
-              onClick={() => setMenuOpen((prev) => !prev)}
+              type="button"
+              onClick={() => {
+                setMenuOpen((prev) => !prev);
+                setNotificationsOpen(false);
+              }}
               className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition-all duration-200 ${
                 menuOpen
                   ? "border-[#C8A56A]/50 bg-[#F4E8D6] text-[#A07840]"
                   : "border-transparent text-[#6B5D4D] hover:border-[#C8A56A]/30 hover:bg-[#F7F2EB] hover:text-[#3D2B1F]"
               }`}
             >
-              {menuOpen ? <X size={18} /> : <Menu size={18} />}
+              {menuOpen ? (
+                <X size={18} />
+              ) : (
+                <Menu size={18} />
+              )}
 
               <span className="hidden sm:inline">
                 {menuOpen ? "Close" : "Menu"}
@@ -160,25 +200,27 @@ export default function Navbar() {
                 </div>
 
                 <div className="py-2">
-                  {navLinks.map(({ href, icon: Icon, label }) => (
-                    <Link
-                      key={href + label}
-                      href={href}
-                      onClick={() => setMenuOpen(false)}
-                      className="group flex items-center gap-3 px-5 py-2.5 text-sm font-medium text-[#4A3F35] transition-all hover:bg-[#F7F2EB] hover:pl-6"
-                    >
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#C8A56A]/10 text-[#A07840]">
-                        <Icon size={15} />
-                      </span>
+                  {navLinks.map(
+                    ({ href, icon: Icon, label }) => (
+                      <Link
+                        key={href + label}
+                        href={href}
+                        onClick={() => setMenuOpen(false)}
+                        className="group flex items-center gap-3 px-5 py-2.5 text-sm font-medium text-[#4A3F35] transition-all hover:bg-[#F7F2EB] hover:pl-6"
+                      >
+                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#C8A56A]/10 text-[#A07840]">
+                          <Icon size={15} />
+                        </span>
 
-                      <span>{label}</span>
+                        <span>{label}</span>
 
-                      <ChevronRight
-                        size={14}
-                        className="ml-auto text-[#C8A56A] opacity-0 transition-opacity group-hover:opacity-100"
-                      />
-                    </Link>
-                  ))}
+                        <ChevronRight
+                          size={14}
+                          className="ml-auto text-[#C8A56A] opacity-0 transition-opacity group-hover:opacity-100"
+                        />
+                      </Link>
+                    ),
+                  )}
                 </div>
 
                 {isLoggedIn && (
@@ -187,6 +229,7 @@ export default function Navbar() {
 
                     <div className="pb-2 pt-1">
                       <button
+                        type="button"
                         onClick={handleLogout}
                         className="flex w-full items-center gap-3 px-5 py-2.5 text-sm font-medium text-[#C0392B] transition-all hover:bg-red-50 hover:pl-6"
                       >
@@ -250,17 +293,84 @@ export default function Navbar() {
                 className="flex items-center gap-1.5 rounded-lg bg-gradient-to-br from-[#C8A56A] to-[#A07840] px-4 py-2 text-sm font-semibold text-white"
               >
                 <UserPlus size={15} />
-                <span className="hidden sm:inline">Register</span>
+
+                <span className="hidden sm:inline">
+                  Register
+                </span>
               </Link>
             </>
           ) : (
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-1.5 rounded-lg border border-[#E7DED2]/90 px-3.5 py-2 text-sm font-medium text-[#6B5D4D] transition-all hover:border-red-500/30 hover:bg-red-50 hover:text-[#C0392B]"
-            >
-              <LogOut size={15} />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
+            <>
+              {/* Notification Bell */}
+              <div
+                ref={notificationsRef}
+                className="relative"
+              >
+                <button
+                  type="button"
+                  aria-label="Notifications"
+                  aria-expanded={notificationsOpen}
+                  onClick={() => {
+                    setNotificationsOpen(
+                      (prev) => !prev,
+                    );
+                    setMenuOpen(false);
+                  }}
+                  className={`relative flex h-10 w-10 items-center justify-center rounded-xl border transition-all ${
+                    notificationsOpen
+                      ? "border-[#C8A56A]/50 bg-[#F4E8D6] text-[#A07840]"
+                      : "border-transparent text-[#6B5D4D] hover:border-[#C8A56A]/30 hover:bg-[#F7F2EB] hover:text-[#A07840]"
+                  }`}
+                >
+                  <Bell
+                    size={19}
+                    className={
+                      unreadCount > 0
+                        ? "animate-[pulse_2s_ease-in-out_infinite]"
+                        : ""
+                    }
+                  />
+
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-[#FFFDF9] bg-[#C87528] px-1 text-[9px] font-extrabold leading-none text-white">
+                      {unreadCount > 99
+                        ? "99+"
+                        : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {notificationsOpen && (
+                  <NotificationDropdown
+                    notifications={notifications}
+                    unreadCount={unreadCount}
+                    loading={notificationsLoading}
+                    onMarkAsRead={(notificationId) => {
+                      void markAsRead(notificationId);
+                    }}
+                    onMarkAllAsRead={() => {
+                      void markAllAsRead();
+                    }}
+                    onClose={() =>
+                      setNotificationsOpen(false)
+                    }
+                  />
+                )}
+              </div>
+
+              {/* Desktop Sign Out */}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex items-center gap-1.5 rounded-lg border border-[#E7DED2]/90 px-3.5 py-2 text-sm font-medium text-[#6B5D4D] transition-all hover:border-red-500/30 hover:bg-red-50 hover:text-[#C0392B]"
+              >
+                <LogOut size={15} />
+
+                <span className="hidden sm:inline">
+                  Sign out
+                </span>
+              </button>
+            </>
           )}
         </div>
       </div>

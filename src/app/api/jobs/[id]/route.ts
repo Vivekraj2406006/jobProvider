@@ -88,8 +88,6 @@ export async function PATCH(
       message: "Job rejected and reassigned",
     });
   } catch (error) {
-    console.error("Reject Job Error:", error);
-
     return NextResponse.json(
       {
         success: false,

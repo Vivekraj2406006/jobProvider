@@ -39,8 +39,6 @@ export async function GET() {
       rating: 4.8,
     });
   } catch (error) {
-    console.error(error);
-
     return NextResponse.json(
       {
         success: false,
