@@ -127,7 +127,7 @@ export default function CustomerAddressesPage() {
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <Link
-                href="/customer"
+                href="/dashboard/customer"
                 className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E7DED2] text-[#6B5D4D] transition hover:bg-[#F5F1EB] hover:text-[#2F2923]"
                 aria-label="Back to customer dashboard"
               >

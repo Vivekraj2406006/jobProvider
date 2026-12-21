@@ -55,11 +55,24 @@
           password,
         });
 
+        const role = data.user?.role;
+
+        if (role !== "CUSTOMER" && role !== "WORKER") {
+          localStorage.removeItem("token");
+          window.dispatchEvent(new Event("auth-change"));
+          setError("Unable to determine your account role. Please contact support.");
+          return;
+        }
+
         localStorage.setItem("token", data.token);
 
         window.dispatchEvent(new Event("auth-change"));
 
-        router.push("/dashboard/customer");
+        if (role === "WORKER") {
+          router.push("/worker");
+        } else {
+          router.push("/dashboard/customer");
+        }
       } catch (error: unknown) {
         if (axios.isAxiosError(error)) {
           if (!error.response) {

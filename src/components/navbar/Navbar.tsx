@@ -16,7 +16,7 @@ import {
   Briefcase,
   Bell,
   Settings,
-  MessageCircle,
+  Wallet,
   X,
   ChevronRight,
   CalendarCheck,
@@ -25,10 +25,39 @@ import {
 import { useNotifications } from "@/hooks/useNotifications";
 import NotificationDropdown from "@/components/notifications/NotificationDropdown";
 
+function getRoleFromToken(token: string | null): "CUSTOMER" | "WORKER" | null {
+  if (!token) return null;
+
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(padded)) as {
+      role?: unknown;
+      exp?: unknown;
+    };
+
+    if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
+      return null;
+    }
+
+    if (payload.role === "CUSTOMER" || payload.role === "WORKER") {
+      return payload.role;
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export default function Navbar() {
   const router = useRouter();
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [userRole, setUserRole] = useState<"CUSTOMER" | "WORKER" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
@@ -50,10 +79,12 @@ export default function Navbar() {
   useEffect(() => {
     const updateAuthState = () => {
       const token = localStorage.getItem("token");
+      const role = getRoleFromToken(token);
 
-      setIsLoggedIn(!!token);
+      setIsLoggedIn(!!role);
+      setUserRole(role);
 
-      if (!token) {
+      if (!role) {
         setNotificationsOpen(false);
       }
     };
@@ -104,62 +135,86 @@ export default function Navbar() {
 
     window.dispatchEvent(new Event("auth-change"));
 
+    setUserRole(null);
     setMenuOpen(false);
     setNotificationsOpen(false);
 
     router.replace("/login");
   };
 
-  const navLinks = isLoggedIn
+  const navLinks = !isLoggedIn
     ? [
-        {
-          href: "/dashboard/customer",
-          icon: Home,
-          label: "Dashboard",
-        },
-        {
-          href: "/dashboard/customer/jobs",
-          icon: Briefcase,
-          label: "My Jobs",
-        },
-        {
-          href: "/dashboard/customer/bookings",
-          label: "My Bookings",
-          icon: CalendarCheck,
-        },
-        {
-          href: "/workers/create",
-          icon: Hammer,
-          label: "Become Worker",
-        },
-        {
-          href: "/worker",
-          icon: BriefcaseBusiness,
-          label: "Worker Dashboard",
-        },
-        {
-          href: "/messages",
-          icon: MessageCircle,
-          label: "Messages",
-        },
-        {
-          href: "/profile",
-          icon: User,
-          label: "Profile",
-        },
-        {
-          href: "/settings",
-          icon: Settings,
-          label: "Settings",
-        },
-      ]
-    : [
         {
           href: "/",
           icon: Home,
           label: "Home",
         },
-      ];
+      ]
+    : userRole === "WORKER"
+      ? [
+          {
+            href: "/worker",
+            icon: BriefcaseBusiness,
+            label: "Worker Dashboard",
+          },
+          {
+            href: "/worker/jobs",
+            icon: Briefcase,
+            label: "Jobs",
+          },
+          {
+            href: "/worker/bookings",
+            icon: CalendarCheck,
+            label: "Bookings",
+          },
+          {
+            href: "/worker/earnings",
+            icon: Wallet,
+            label: "Earnings",
+          },
+          {
+            href: "/worker/profile",
+            icon: User,
+            label: "Profile",
+          },
+          {
+            href: "/worker/settings",
+            icon: Settings,
+            label: "Settings",
+          },
+        ]
+      : [
+          {
+            href: "/dashboard/customer",
+            icon: Home,
+            label: "Dashboard",
+          },
+          {
+            href: "/dashboard/customer/jobs",
+            icon: Briefcase,
+            label: "My Jobs",
+          },
+          {
+            href: "/dashboard/customer/bookings",
+            label: "My Bookings",
+            icon: CalendarCheck,
+          },
+          {
+            href: "/workers/create",
+            icon: Hammer,
+            label: "Become Worker",
+          },
+          {
+            href: "/profile",
+            icon: User,
+            label: "Profile",
+          },
+          {
+            href: "/settings",
+            icon: Settings,
+            label: "Settings",
+          },
+        ];
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 w-full border-b border-[#C8A56A]/15 bg-[#FFFDF9]/82 backdrop-blur-xl saturate-180 shadow-[0_1px_40px_rgba(100,80,40,0.06)]">

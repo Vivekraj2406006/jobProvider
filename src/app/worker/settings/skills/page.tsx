@@ -20,9 +20,11 @@ const SUGGESTED_SKILLS = [
 export default function WorkerSkillsPage() {
   const { profile, loading, error, refresh } = useWorkerProfile();
 
-  const [skills, setSkills] = useState<string[]>([]);
+  const [draftSkills, setDraftSkills] = useState<string[] | null>(null);
   const [newSkill, setNewSkill] = useState("");
   const [saved, setSaved] = useState(false);
+
+  const skills = draftSkills ?? profile?.skill ?? [];
 
   /*
    * Add the skills from the worker profile when the profile loads.
@@ -71,36 +73,26 @@ export default function WorkerSkillsPage() {
     );
   }
 
-  /*
-   * Initialize skills from profile.
-   *
-   * We use a small local check so the profile skills
-   * are loaded into the page without another API call.
-   */
-  if (
-    skills.length === 0 &&
-    profile.skill &&
-    profile.skill.length > 0
-  ) {
-    setSkills(profile.skill);
-  }
-
   function addSkill(skill: string) {
     const value = skill.trim();
 
     if (!value) return;
 
-    if (skills.some((item) => item.toLowerCase() === value.toLowerCase())) {
-      return;
-    }
+    setDraftSkills((current) => {
+      const base = current ?? profile?.skill ?? [];
 
-    setSkills((current) => [...current, value]);
+      if (base.some((item) => item.toLowerCase() === value.toLowerCase())) {
+        return base;
+      }
+
+      return [...base, value];
+    });
     setSaved(false);
   }
 
   function removeSkill(skill: string) {
-    setSkills((current) =>
-      current.filter((item) => item !== skill)
+    setDraftSkills((current) =>
+      (current ?? profile?.skill ?? []).filter((item) => item !== skill)
     );
 
     setSaved(false);
@@ -234,7 +226,7 @@ export default function WorkerSkillsPage() {
               ) : (
                 <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-6 text-center">
                   <p className="text-sm text-gray-500">
-                    You haven't added any skills yet.
+                    You haven&apos;t added any skills yet.
                   </p>
                 </div>
               )}
