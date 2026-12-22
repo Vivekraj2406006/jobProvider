@@ -52,6 +52,8 @@ export default function CustomerSettingsPage() {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
 
   const [message, setMessage] = useState("");
 
@@ -224,28 +226,84 @@ export default function CustomerSettingsPage() {
     }
   };
 
-  const handlePasswordChange = () => {
-    if (!passwords.current || !passwords.newPassword) {
-      setMessage("Please fill in all password fields");
+  const handlePasswordChange = async () => {
+    if (changingPassword) return;
+
+    if (!passwords.current || !passwords.newPassword || !passwords.confirm) {
+      setPasswordError("Please fill in all password fields");
+      return;
+    }
+
+    if (passwords.newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters");
+      return;
+    }
+
+    if (new TextEncoder().encode(passwords.newPassword).length > 72) {
+      setPasswordError("New password cannot exceed 72 bytes");
       return;
     }
 
     if (passwords.newPassword !== passwords.confirm) {
-      setMessage("New passwords do not match");
+      setPasswordError("New passwords do not match");
       return;
     }
 
-    setPasswords({
-      current: "",
-      newPassword: "",
-      confirm: "",
-    });
+    if (passwords.current === passwords.newPassword) {
+      setPasswordError(
+        "New password must be different from your current password",
+      );
+      return;
+    }
 
-    setMessage("Password updated successfully");
+    const token = localStorage.getItem("token");
 
-    setTimeout(() => {
-      setMessage("");
-    }, 2500);
+    if (!token) {
+      setPasswordError("Authentication required. Please log in again.");
+      return;
+    }
+
+    try {
+      setChangingPassword(true);
+      setPasswordError("");
+
+      const { data } = await axios.patch(
+        "/api/auth/change-password",
+        {
+          currentPassword: passwords.current,
+          newPassword: passwords.newPassword,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      if (data?.success) {
+        setPasswords({
+          current: "",
+          newPassword: "",
+          confirm: "",
+        });
+        setShowCurrentPassword(false);
+        setShowNewPassword(false);
+        setShowConfirmPassword(false);
+        showSavedMessage(data.message || "Password updated successfully");
+      } else {
+        setPasswordError(data?.message || "Failed to update password");
+      }
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        setPasswordError(
+          error.response?.data?.message || "Failed to update password",
+        );
+      } else {
+        setPasswordError("Something went wrong while updating your password");
+      }
+    } finally {
+      setChangingPassword(false);
+    }
   };
 
   const navigation = [
@@ -689,16 +747,24 @@ export default function CustomerSettingsPage() {
                     </p>
                   </div>
 
+                  {passwordError && (
+                    <div className="mb-5 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                      <AlertCircle size={16} className="shrink-0" />
+                      <span>{passwordError}</span>
+                    </div>
+                  )}
+
                   <div className="space-y-5">
                     <PasswordInput
                       label="Current password"
                       value={passwords.current}
-                      onChange={(value) =>
+                      onChange={(value) => {
+                        setPasswordError("");
                         setPasswords({
                           ...passwords,
                           current: value,
-                        })
-                      }
+                        });
+                      }}
                       visible={showCurrentPassword}
                       onToggle={() =>
                         setShowCurrentPassword(!showCurrentPassword)
@@ -708,12 +774,13 @@ export default function CustomerSettingsPage() {
                     <PasswordInput
                       label="New password"
                       value={passwords.newPassword}
-                      onChange={(value) =>
+                      onChange={(value) => {
+                        setPasswordError("");
                         setPasswords({
                           ...passwords,
                           newPassword: value,
-                        })
-                      }
+                        });
+                      }}
                       visible={showNewPassword}
                       onToggle={() => setShowNewPassword(!showNewPassword)}
                     />
@@ -721,12 +788,13 @@ export default function CustomerSettingsPage() {
                     <PasswordInput
                       label="Confirm new password"
                       value={passwords.confirm}
-                      onChange={(value) =>
+                      onChange={(value) => {
+                        setPasswordError("");
                         setPasswords({
                           ...passwords,
                           confirm: value,
-                        })
-                      }
+                        });
+                      }}
                       visible={showConfirmPassword}
                       onToggle={() =>
                         setShowConfirmPassword(!showConfirmPassword)
@@ -757,11 +825,17 @@ export default function CustomerSettingsPage() {
 
                   <div className="mt-6 flex justify-end">
                     <button
-                      onClick={handlePasswordChange}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#146356] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#0f5146] sm:w-auto"
+                      type="button"
+                      disabled={changingPassword}
+                      onClick={() => void handlePasswordChange()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#146356] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#0f5146] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                     >
-                      <KeyRound size={17} />
-                      Update password
+                      {changingPassword ? (
+                        <Loader2 size={17} className="animate-spin" />
+                      ) : (
+                        <KeyRound size={17} />
+                      )}
+                      {changingPassword ? "Updating..." : "Update password"}
                     </button>
                   </div>
                 </div>
