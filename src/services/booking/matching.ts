@@ -291,18 +291,20 @@ export async function assignWorkerToBooking(
     }
 
     /*
-     * Check whether the worker has a conflicting booking
-     * on the same date and overlapping time.
+     * Check whether the worker has a conflicting active booking
+     * whose start/end DateTime range overlaps this booking.
      */
     const conflictingBooking = await prisma.booking.findFirst({
       where: {
         workerId: worker.id,
 
+        id: {
+          not: booking.id,
+        },
+
         status: {
           in: [...ACTIVE_BOOKING_STATUSES],
         },
-
-        scheduledDate: booking.scheduledDate,
 
         startTime: {
           lt: booking.endTime,
