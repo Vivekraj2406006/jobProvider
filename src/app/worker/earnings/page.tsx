@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { useWorkerEarnings } from "@/hooks/useWorkerEarnings";
+import { WorkSource } from "@/types/worker";
 
 const TABS = ["today", "week", "month"] as const;
 
@@ -22,6 +23,7 @@ type TabKey = (typeof TABS)[number];
 
 type EarningsJob = {
   id: string;
+  source: WorkSource;
   description: string;
   budget: number;
   updatedAt: string;
@@ -77,16 +79,53 @@ function useCountUp(target: number, duration = 800) {
   return value;
 }
 
+const EARNINGS_TIME_ZONE = "Asia/Kolkata";
+const DAY_MS = 1000 * 60 * 60 * 24;
+
+function getKolkataParts(date: Date) {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: EARNINGS_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  });
+
+  const parts = formatter.formatToParts(date);
+
+  return {
+    year: Number(parts.find((part) => part.type === "year")?.value),
+    month: Number(parts.find((part) => part.type === "month")?.value),
+    day: Number(parts.find((part) => part.type === "day")?.value),
+    hour: Number(parts.find((part) => part.type === "hour")?.value),
+  };
+}
+
 function getBucketIndex(date: Date, tab: TabKey, now: Date) {
+  const nowParts = getKolkataParts(now);
+  const dateParts = getKolkataParts(date);
+
   if (tab === "today") {
-    return date.toDateString() === now.toDateString() ? Math.floor(date.getHours() / 2) : -1;
+    const isSameDay =
+      dateParts.year === nowParts.year &&
+      dateParts.month === nowParts.month &&
+      dateParts.day === nowParts.day;
+
+    return isSameDay ? Math.floor(dateParts.hour / 2) : -1;
   }
 
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const startOfDate = new Date(date);
-  startOfDate.setHours(0, 0, 0, 0);
-  const diff = Math.floor((startOfToday.getTime() - startOfDate.getTime()) / (1000 * 60 * 60 * 24));
+  const startOfToday = Date.UTC(
+    nowParts.year,
+    nowParts.month - 1,
+    nowParts.day,
+  );
+  const startOfDate = Date.UTC(
+    dateParts.year,
+    dateParts.month - 1,
+    dateParts.day,
+  );
+  const diff = Math.floor((startOfToday - startOfDate) / DAY_MS);
 
   if (tab === "week") {
     return diff >= 0 && diff <= 6 ? 6 - diff : -1;
@@ -494,7 +533,7 @@ export default function EarningsPage() {
             {transactions.length > 0 ? (
               transactions.map((transaction, index) => (
                 <li
-                  key={transaction.id}
+                  key={`${transaction.source}:${transaction.id}`}
                   className="reveal group relative flex cursor-pointer items-center gap-4 py-3.5 pl-0"
                   style={{ animationDelay: `${360 + index * 100}ms` }}
                 >

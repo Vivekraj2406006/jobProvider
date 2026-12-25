@@ -1,7 +1,8 @@
 "use client";
 
+import axios from "axios";
 import { useState } from "react";
-import { Plus, X, Check } from "lucide-react";
+import { AlertCircle, Check, Loader2, Plus, X } from "lucide-react";
 import { useWorkerProfile } from "@/hooks/useWorkerProfile";
 
 const SUGGESTED_SKILLS = [
@@ -23,6 +24,8 @@ export default function WorkerSkillsPage() {
   const [draftSkills, setDraftSkills] = useState<string[] | null>(null);
   const [newSkill, setNewSkill] = useState("");
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   const skills = draftSkills ?? profile?.skill ?? [];
 
@@ -74,7 +77,7 @@ export default function WorkerSkillsPage() {
   }
 
   function addSkill(skill: string) {
-    const value = skill.trim();
+    const value = skill.trim().replace(/\s+/g, " ");
 
     if (!value) return;
 
@@ -88,6 +91,7 @@ export default function WorkerSkillsPage() {
       return [...base, value];
     });
     setSaved(false);
+    setSaveError("");
   }
 
   function removeSkill(skill: string) {
@@ -96,6 +100,7 @@ export default function WorkerSkillsPage() {
     );
 
     setSaved(false);
+    setSaveError("");
   }
 
   function handleAddSkill() {
@@ -103,16 +108,49 @@ export default function WorkerSkillsPage() {
     setNewSkill("");
   }
 
-  function saveSkills() {
-    /*
-     * Database/API saving will be connected later.
-     * For now this confirms the UI action.
-     */
-    setSaved(true);
+  async function saveSkills() {
+    if (saving) return;
 
-    setTimeout(() => {
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      setSaveError("Authentication required. Please log in again.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setSaveError("");
       setSaved(false);
-    }, 2000);
+
+      const { data } = await axios.patch(
+        "/api/workers/profile",
+        { skill: skills },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      if (data?.success && data?.profile) {
+        await refresh();
+        setDraftSkills(null);
+        setSaved(true);
+      } else {
+        setSaveError(data?.message || "Failed to save skills.");
+      }
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        setSaveError(
+          error.response?.data?.message || "Failed to save skills.",
+        );
+      } else {
+        setSaveError("Something went wrong while saving your skills.");
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
   const availableSuggestions = SUGGESTED_SKILLS.filter(
@@ -289,7 +327,14 @@ export default function WorkerSkillsPage() {
 
             {/* Save */}
             <div className="mt-8 flex flex-col gap-3 border-t border-gray-100 pt-5 sm:flex-row sm:items-center sm:justify-end">
-              {saved && (
+              {saveError && (
+                <div className="flex items-center gap-2 text-sm font-medium text-red-600 sm:mr-auto">
+                  <AlertCircle size={16} className="shrink-0" />
+                  <span>{saveError}</span>
+                </div>
+              )}
+
+              {saved && !saveError && (
                 <div className="flex items-center gap-2 text-sm font-medium text-green-600 sm:mr-auto">
                   <Check size={16} />
                   Changes saved
@@ -298,10 +343,12 @@ export default function WorkerSkillsPage() {
 
               <button
                 type="button"
-                onClick={saveSkills}
-                className="rounded-xl bg-[#182b26] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#10201b]"
+                disabled={saving}
+                onClick={() => void saveSkills()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#182b26] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#10201b] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Save Changes
+                {saving && <Loader2 size={16} className="animate-spin" />}
+                {saving ? "Saving..." : "Save Changes"}
               </button>
             </div>
 

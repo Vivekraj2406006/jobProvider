@@ -1,51 +1,156 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Camera, Check, Edit3, MapPin, User } from "lucide-react";
+import axios from "axios";
+import Image from "next/image";
+import { useState } from "react";
+import {
+  AlertCircle,
+  Camera,
+  Check,
+  Edit3,
+  Loader2,
+  MapPin,
+  User,
+} from "lucide-react";
 import { useWorkerProfile } from "@/hooks/useWorkerProfile";
-import type { WorkerProfile } from "@/types/workerProfile";
+
+const EMPTY_FORM = {
+  name: "",
+  phone: "",
+  email: "",
+  bio: "",
+  area: "",
+  city: "",
+  state: "",
+  pincode: "",
+  experience: "",
+};
+
+function buildForm(
+  profile: NonNullable<ReturnType<typeof useWorkerProfile>["profile"]>,
+) {
+  return {
+    name: profile.name || "",
+    phone: profile.phone || "",
+    email: profile.email || "",
+    bio: profile.bio || "",
+    area: profile.area || "",
+    city: profile.city || "",
+    state: profile.state || "",
+    pincode: profile.pincode || "",
+    experience: String(profile.experience || 0),
+  };
+}
 
 export default function WorkerProfileSettingsPage() {
   const { profile, loading, error, refresh } = useWorkerProfile();
 
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [draftForm, setDraftForm] = useState<typeof EMPTY_FORM | null>(null);
 
-  const [form, setForm] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    bio: "",
-    area: "",
-    city: "",
-    state: "",
-    pincode: "",
-    experience: "",
-  });
-
-  useEffect(() => {
-    if (!profile) return;
-
-    setForm({
-      name: profile.name || "",
-      phone: profile.phone || "",
-      email: profile.email || "",
-      bio: profile.bio || "",
-      area: profile.area || "",
-      city: profile.city || "",
-      state: profile.state || "",
-      pincode: profile.pincode || "",
-      experience: String(profile.experience || 0),
-    });
-  }, [profile]);
+  const form = draftForm ?? (profile ? buildForm(profile) : EMPTY_FORM);
 
   const updateField = (
     field: keyof typeof form,
     value: string
   ) => {
-    setForm((current) => ({
-      ...current,
+    setSaveError("");
+    setSaveSuccess(false);
+    setDraftForm((current) => ({
+      ...(current ?? (profile ? buildForm(profile) : EMPTY_FORM)),
       [field]: value,
     }));
+  };
+
+  const handleSave = async () => {
+    if (saving) return;
+
+    const trimmedName = form.name.trim();
+    const trimmedEmail = form.email.trim().toLowerCase();
+    const trimmedPhone = form.phone.trim();
+    const trimmedPincode = form.pincode.trim();
+    const experienceValue = Number(form.experience);
+
+    if (trimmedName.length < 2 || trimmedName.length > 100) {
+      setSaveError("Name must be between 2 and 100 characters.");
+      return;
+    }
+
+    if (!/^\S+@\S+\.\S+$/.test(trimmedEmail)) {
+      setSaveError("Please enter a valid email address.");
+      return;
+    }
+
+    if (
+      form.experience.trim() === "" ||
+      !Number.isFinite(experienceValue) ||
+      !Number.isInteger(experienceValue) ||
+      experienceValue < 0 ||
+      experienceValue > 100
+    ) {
+      setSaveError("Experience must be a whole number between 0 and 100.");
+      return;
+    }
+
+    if (trimmedPincode && !/^\d{6}$/.test(trimmedPincode)) {
+      setSaveError("Pincode must be a 6-digit number.");
+      return;
+    }
+
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      setSaveError("Authentication required. Please log in again.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setSaveError("");
+      setSaveSuccess(false);
+
+      const { data } = await axios.patch(
+        "/api/workers/profile",
+        {
+          name: trimmedName,
+          email: trimmedEmail,
+          phone: trimmedPhone || null,
+          bio: form.bio.trim() || null,
+          area: form.area.trim() || null,
+          city: form.city.trim() || null,
+          state: form.state.trim() || null,
+          pincode: trimmedPincode || null,
+          experience: experienceValue,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      if (data?.success && data?.profile) {
+        await refresh();
+        setDraftForm(null);
+        setEditing(false);
+        setSaveSuccess(true);
+      } else {
+        setSaveError(data?.message || "Failed to update profile.");
+      }
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        setSaveError(
+          error.response?.data?.message || "Failed to update profile.",
+        );
+      } else {
+        setSaveError("Something went wrong while saving your profile.");
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (loading) {
@@ -134,9 +239,11 @@ export default function WorkerProfileSettingsPage() {
             <div className="relative shrink-0">
               <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#e8a23a] text-2xl font-bold text-[#2b1a05]">
                 {profile.profileImage ? (
-                  <img
+                  <Image
                     src={profile.profileImage}
                     alt={profile.name}
+                    width={96}
+                    height={96}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -199,7 +306,12 @@ export default function WorkerProfileSettingsPage() {
             {!editing && (
               <button
                 type="button"
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  setDraftForm(buildForm(profile));
+                  setSaveError("");
+                  setSaveSuccess(false);
+                  setEditing(true);
+                }}
                 className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-100"
               >
                 <Edit3 size={15} />
@@ -212,6 +324,19 @@ export default function WorkerProfileSettingsPage() {
 
           {/* Fields */}
           <div className="p-5 sm:p-6">
+            {saveSuccess && !editing && (
+              <div className="mb-5 flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
+                <Check size={16} className="shrink-0" />
+                <span>Profile updated successfully.</span>
+              </div>
+            )}
+
+            {saveError && (
+              <div className="mb-5 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{saveError}</span>
+              </div>
+            )}
 
             <div className="grid gap-5 sm:grid-cols-2">
 
@@ -352,37 +477,29 @@ export default function WorkerProfileSettingsPage() {
               <div className="mt-6 flex flex-col-reverse gap-3 border-t border-gray-100 pt-5 sm:flex-row sm:justify-end">
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => {
-                    setForm({
-                      name: profile.name || "",
-                      phone: profile.phone || "",
-                      email: profile.email || "",
-                      bio: profile.bio || "",
-                      area: profile.area || "",
-                      city: profile.city || "",
-                      state: profile.state || "",
-                      pincode: profile.pincode || "",
-                      experience: String(
-                        profile.experience || 0
-                      ),
-                    });
-
+                    setDraftForm(null);
+                    setSaveError("");
                     setEditing(false);
                   }}
-                  className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditing(false);
-                  }}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#146356] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#105448]"
+                  disabled={saving}
+                  onClick={() => void handleSave()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#146356] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#105448] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Check size={16} />
-                  Save Changes
+                  {saving ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Check size={16} />
+                  )}
+                  {saving ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             )}

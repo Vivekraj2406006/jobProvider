@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
+import { WorkSource } from "@/types/worker";
 
 interface EarningsJob {
   id: string;
+  source: WorkSource;
   description: string;
   budget: number;
   updatedAt: string;

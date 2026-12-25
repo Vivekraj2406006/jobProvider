@@ -68,10 +68,15 @@ export default function RecentJobs({ jobs }: RecentJobsProps) {
               year: "numeric",
             });
 
+            const detailsHref =
+              job.source === "BOOKING"
+                ? `/worker/bookings/${job.id}`
+                : `/worker/jobs/${job.id}`;
+
             return (
               <Link
-                key={job.id}
-                href={`/worker/jobs/${job.id}`}
+                key={`${job.source}-${job.id}`}
+                href={detailsHref}
                 className="group flex items-center justify-between rounded-2xl border border-gray-50 p-4 transition-all duration-300 hover:border-gray-200 hover:bg-gray-50/50 hover:shadow-sm"
               >
                 <div className="flex items-center gap-4">

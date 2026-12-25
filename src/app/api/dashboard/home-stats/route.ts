@@ -1,17 +1,25 @@
+import { BookingStatus, JobStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 
 export async function GET() {
   try {
     const [
-      completedJobs,
+      completedJobCount,
+      completedBookingCount,
       activeWorkers,
       totalServices,
       totalCustomers,
     ] = await Promise.all([
       prisma.job.count({
-        where: { 
-          status: "COMPLETED",
+        where: {
+          status: JobStatus.COMPLETED,
+        },
+      }),
+
+      prisma.booking.count({
+        where: {
+          status: BookingStatus.COMPLETED,
         },
       }),
 
@@ -36,7 +44,7 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
-      completedJobs,
+      completedJobs: completedJobCount + completedBookingCount,
       activeWorkers,
       totalServices,
       totalCustomers,

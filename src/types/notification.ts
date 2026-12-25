@@ -8,7 +8,19 @@ export type NotificationType =
   | "BOOKING_COMPLETED"
   | "BOOKING_CANCELLED"
   | "BOOKING_REJECTED"
-  | "BOOKING_REMATCHED";
+  | "BOOKING_REMATCHED"
+  | "BOOKING_RESCHEDULED";
+
+export interface NotificationPreferences {
+  bookingUpdates: boolean;
+  workerUpdates: boolean;
+}
+
+export interface NotificationPreferencesResponse {
+  success: boolean;
+  preferences: NotificationPreferences;
+  message?: string;
+}
 
 export interface Notification {
   id: string;
