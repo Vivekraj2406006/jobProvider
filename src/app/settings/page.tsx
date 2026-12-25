@@ -37,9 +37,11 @@ export default function CustomerSettingsPage() {
   const [notifications, setNotifications] = useState({
     bookingUpdates: true,
     workerUpdates: true,
-    promotions: false,
-    emailNotifications: true,
   });
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [prefsError, setPrefsError] = useState("");
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [savePrefsError, setSavePrefsError] = useState("");
 
 
 
@@ -157,6 +159,177 @@ export default function CustomerSettingsPage() {
       active = false;
     };
   }, []);
+
+  const fetchNotificationPreferences = useCallback(async () => {
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      setPrefsError("Authentication required. Please log in to continue.");
+      setPrefsLoading(false);
+      return;
+    }
+
+    setPrefsLoading(true);
+    setPrefsError("");
+
+    try {
+      const { data } = await axios.get("/api/notification-preferences", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (data?.success && data?.preferences) {
+        setNotifications({
+          bookingUpdates: Boolean(data.preferences.bookingUpdates),
+          workerUpdates: Boolean(data.preferences.workerUpdates),
+        });
+      } else {
+        setPrefsError(
+          data?.message || "Failed to load notification preferences",
+        );
+      }
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        if (error.response?.status === 401) {
+          setPrefsError("Your session has expired. Please log in again.");
+          return;
+        }
+
+        setPrefsError(
+          error.response?.data?.message ||
+            "Failed to load notification preferences",
+        );
+      } else {
+        setPrefsError(
+          "Something went wrong while loading notification preferences",
+        );
+      }
+    } finally {
+      setPrefsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadInitialPreferences() {
+      const token = localStorage.getItem("token");
+
+      if (!token) {
+        if (active) {
+          setPrefsError("Authentication required. Please log in to continue.");
+          setPrefsLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const { data } = await axios.get("/api/notification-preferences", {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (!active) return;
+
+        if (data?.success && data?.preferences) {
+          setNotifications({
+            bookingUpdates: Boolean(data.preferences.bookingUpdates),
+            workerUpdates: Boolean(data.preferences.workerUpdates),
+          });
+        } else {
+          setPrefsError(
+            data?.message || "Failed to load notification preferences",
+          );
+        }
+      } catch (error) {
+        if (!active) return;
+
+        if (axios.isAxiosError(error)) {
+          if (error.response?.status === 401) {
+            setPrefsError("Your session has expired. Please log in again.");
+            return;
+          }
+
+          setPrefsError(
+            error.response?.data?.message ||
+              "Failed to load notification preferences",
+          );
+        } else {
+          setPrefsError(
+            "Something went wrong while loading notification preferences",
+          );
+        }
+      } finally {
+        if (active) {
+          setPrefsLoading(false);
+        }
+      }
+    }
+
+    void loadInitialPreferences();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSavePreferences = async () => {
+    if (savingPrefs) return;
+
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      setSavePrefsError("Authentication required. Please log in again.");
+      return;
+    }
+
+    try {
+      setSavingPrefs(true);
+      setSavePrefsError("");
+
+      const { data } = await axios.patch(
+        "/api/notification-preferences",
+        {
+          bookingUpdates: notifications.bookingUpdates,
+          workerUpdates: notifications.workerUpdates,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      if (data?.success && data?.preferences) {
+        setNotifications({
+          bookingUpdates: Boolean(data.preferences.bookingUpdates),
+          workerUpdates: Boolean(data.preferences.workerUpdates),
+        });
+        showSavedMessage(
+          data.message || "Notification preferences updated successfully",
+        );
+      } else {
+        setSavePrefsError(
+          data?.message || "Failed to save notification preferences",
+        );
+      }
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        setSavePrefsError(
+          error.response?.data?.message ||
+            "Failed to save notification preferences",
+        );
+      } else {
+        setSavePrefsError(
+          "Something went wrong while saving notification preferences",
+        );
+      }
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
 
   const showSavedMessage = (text = "Changes saved successfully") => {
     setMessage(text);
@@ -387,18 +560,16 @@ export default function CustomerSettingsPage() {
                   <button
                     key={item.id}
                     onClick={() => setActiveSection(item.id)}
-                    className={`flex min-w-fit items-center gap-3 rounded-xl px-3 py-3 text-left transition lg:w-full ${
-                      active
-                        ? "bg-[#eaf4f0] text-[#146356]"
-                        : "text-[#5c6d66] hover:bg-[#f5f8f6]"
-                    }`}
+                    className={`flex min-w-fit items-center gap-3 rounded-xl px-3 py-3 text-left transition lg:w-full ${active
+                      ? "bg-[#eaf4f0] text-[#146356]"
+                      : "text-[#5c6d66] hover:bg-[#f5f8f6]"
+                      }`}
                   >
                     <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                        active
-                          ? "bg-[#d8ece5] text-[#146356]"
-                          : "bg-[#f1f5f3] text-[#71817b]"
-                      }`}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active
+                        ? "bg-[#d8ece5] text-[#146356]"
+                        : "bg-[#f1f5f3] text-[#71817b]"
+                        }`}
                     >
                       <Icon size={18} />
                     </div>
@@ -667,69 +838,102 @@ export default function CustomerSettingsPage() {
                   </h2>
 
                   <p className="mt-1 text-sm text-[#71817b]">
-                    Choose which updates you want to receive.
+                    Choose which in-app notifications you want to receive.
                   </p>
                 </div>
 
-                <div className="divide-y divide-[#edf1ef]">
-                  <ToggleRow
-                    title="Booking updates"
-                    description="Receive updates when your booking is created, assigned or completed."
-                    enabled={notifications.bookingUpdates}
-                    onChange={() =>
-                      setNotifications({
-                        ...notifications,
-                        bookingUpdates: !notifications.bookingUpdates,
-                      })
-                    }
-                  />
+                {prefsLoading ? (
+                  <div className="flex items-center gap-3 py-8 text-sm text-[#5c6d66]">
+                    <Loader2 size={18} className="animate-spin text-[#146356]" />
+                    Loading notification preferences...
+                  </div>
+                ) : prefsError ? (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-5">
+                    <div className="flex items-start gap-3">
+                      <AlertCircle size={18} className="mt-0.5 shrink-0 text-red-600" />
+                      <div>
+                        <p className="text-sm font-semibold text-red-800">
+                          Failed to load notification preferences
+                        </p>
+                        <p className="mt-1 text-xs text-red-700">{prefsError}</p>
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void fetchNotificationPreferences()}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-800"
+                          >
+                            <RefreshCw size={14} />
+                            Try again
+                          </button>
+                          <Link
+                            href="/login"
+                            className="inline-flex items-center rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50"
+                          >
+                            Go to login
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {savePrefsError && (
+                      <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                        <AlertCircle size={16} className="shrink-0" />
+                        <span>{savePrefsError}</span>
+                      </div>
+                    )}
 
-                  <ToggleRow
-                    title="Worker updates"
-                    description="Get notified when your worker accepts or reaches your location."
-                    enabled={notifications.workerUpdates}
-                    onChange={() =>
-                      setNotifications({
-                        ...notifications,
-                        workerUpdates: !notifications.workerUpdates,
-                      })
-                    }
-                  />
+                    <div className="divide-y divide-[#edf1ef]">
+                      <ToggleRow
+                        title="Booking updates"
+                        description="In-app updates when a booking is created, cancelled, rescheduled, completed, rejected or rematched."
+                        enabled={notifications.bookingUpdates}
+                        onChange={() => {
+                          setSavePrefsError("");
+                          setNotifications((current) => ({
+                            ...current,
+                            bookingUpdates: !current.bookingUpdates,
+                          }));
+                        }}
+                      />
 
-                  <ToggleRow
-                    title="Promotions and offers"
-                    description="Receive occasional offers and promotional updates."
-                    enabled={notifications.promotions}
-                    onChange={() =>
-                      setNotifications({
-                        ...notifications,
-                        promotions: !notifications.promotions,
-                      })
-                    }
-                  />
+                      <ToggleRow
+                        title="Worker progress updates"
+                        description="In-app updates when a worker is assigned, accepts, is on the way, arrives or starts service."
+                        enabled={notifications.workerUpdates}
+                        onChange={() => {
+                          setSavePrefsError("");
+                          setNotifications((current) => ({
+                            ...current,
+                            workerUpdates: !current.workerUpdates,
+                          }));
+                        }}
+                      />
+                    </div>
 
-                  <ToggleRow
-                    title="Email notifications"
-                    description="Receive important account and booking updates by email."
-                    enabled={notifications.emailNotifications}
-                    onChange={() =>
-                      setNotifications({
-                        ...notifications,
-                        emailNotifications: !notifications.emailNotifications,
-                      })
-                    }
-                  />
-                </div>
+                    <p className="mt-4 text-xs text-[#71817b]">
+                      These settings control new in-app notifications only. Existing
+                      notification history is kept.
+                    </p>
 
-                <div className="mt-6 flex justify-end">
-                  <button
-                    onClick={() => showSavedMessage()}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#146356] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#0f5146] sm:w-auto"
-                  >
-                    <Save size={17} />
-                    Save preferences
-                  </button>
-                </div>
+                    <div className="mt-6 flex justify-end">
+                      <button
+                        type="button"
+                        disabled={savingPrefs}
+                        onClick={() => void handleSavePreferences()}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#146356] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#0f5146] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                      >
+                        {savingPrefs ? (
+                          <Loader2 size={17} className="animate-spin" />
+                        ) : (
+                          <Save size={17} />
+                        )}
+                        {savingPrefs ? "Saving..." : "Save preferences"}
+                      </button>
+                    </div>
+                  </>
+                )}
               </section>
             )}
 
@@ -895,14 +1099,12 @@ function ToggleRow({
         type="button"
         onClick={onChange}
         aria-pressed={enabled}
-        className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-          enabled ? "bg-[#146356]" : "bg-[#cbd6d1]"
-        }`}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition ${enabled ? "bg-[#146356]" : "bg-[#cbd6d1]"
+          }`}
       >
         <span
-          className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition ${
-            enabled ? "left-6" : "left-1"
-          }`}
+          className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition ${enabled ? "left-6" : "left-1"
+            }`}
         />
       </button>
     </div>
